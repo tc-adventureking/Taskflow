@@ -1,0 +1,96 @@
+# Taskflow · 任务拓扑
+
+在 Codex 或 DeepSeek Harness（DSH）里，只和当前聊天里的项目经理对话。经理决定哪些任务自己做、哪些交给独立 Agent。前置任务通过验收后，后续节点才会启动。进度、交流、产物和用量都能从当前会话的拓扑查看。
+
+**Windows 11 x64 · v0.21.0-beta.1 公开测试版**　[下载 Windows 安装包](https://github.com/tc-adventureking/Taskflow/releases/download/v0.21.0-beta.1/Taskflow-v0.21.0-beta.1-Windows-x64.zip) · [校验文件](https://github.com/tc-adventureking/Taskflow/releases/download/v0.21.0-beta.1/Taskflow-v0.21.0-beta.1-Windows-x64.sha256) · [版本说明](p1/beta/版本说明.md)
+
+![Taskflow 任务拓扑示例，接口设计完成后，后端开发和回归测试分别推进，项目经理等待验收](docs/topology.png)
+
+*示例数据来自离屏测试，图中金额仅供展示。*
+
+## 让 Agent 帮你安装
+
+把下面整段发给能在本机执行 PowerShell 的 Agent。默认只装 Codex。**如果也用 DSH，把第一行改成“请安装 Codex 和 DSH 双端插件”。** DSH 装在自定义目录时，请另外提供已初始化的桌面 profile 路径。
+
+```text
+请在当前 Windows 用户下安装 Codex 的 Taskflow 插件。
+只从 https://github.com/tc-adventureking/Taskflow/releases/tag/v0.21.0-beta.1
+下载 Taskflow-v0.21.0-beta.1-Windows-x64.zip 和同名 .sha256 文件。
+用 Get-FileHash -Algorithm SHA256 计算 ZIP 摘要，核对校验文件和下方固定值，任何一处不符就停止。
+10bf445a63b4f7202c17314fefa98415dee5e851bbfebb13c4b26f575ed2d797
+
+确认 Windows 11 x64、Python 3.13+、Codex 桌面端和足够的磁盘空间。
+完整解压到新的本地目录，进入含 Taskflow.cmd 的子目录。保留解压目录和安装器的配置备份。
+如果已有同名插件，先确认原安装器、安装路径、CODEX_HOME 和 DSH 配置，避免覆盖开发目录或其他来源的插件。
+有任务正在运行就先等它完成。使用原安装目录升级，自定义路径对所有命令追加 --target "原安装目录"。
+在 PowerShell 依次执行 .\Taskflow.cmd doctor、.\Taskflow.cmd install 和 .\Taskflow.cmd verify。
+如果我指定双端，给上述三个命令都加 --with-dsh。自定义 profile 时改用 --dsh-profile "实际路径"。
+逐条检查退出码和自检内容。必需条件缺失、路径冲突或验证失败时停止，说明具体原因。
+不要重装宿主、申请管理员权限、关闭安全策略、强制重启应用或发起付费模型测试。
+完成后告诉我安装目录、宿主、版本、9 个工具与侧栏校验结果，以及新聊天如何打开拓扑。
+```
+
+## 手动安装
+
+需要已登录的 Codex 桌面应用和 [Python 3.13+](https://www.python.org/downloads/windows/)，建议预留 2 GB 空间。安装包未签名。请使用上方发行包，GitHub 自动生成的 Source code 压缩包缺少随包依赖。
+
+1. 将 ZIP 和校验文件下载到同一目录，在该目录打开 PowerShell。下面的命令只会校验、解压和自检。
+2. 阅读自检输出。缺少可选的 Node.js 或 Edge 会影响部分代码检查或无头浏览器回归。自检通过后，选择下方的一种安装方式。
+
+```powershell
+$base = 'Taskflow-v0.21.0-beta.1-Windows-x64'
+$expected = '10bf445a63b4f7202c17314fefa98415dee5e851bbfebb13c4b26f575ed2d797'
+$listed = ((Get-Content -LiteralPath "$base.sha256" -Raw).Trim() -split '\s+')[0]
+$actual = (Get-FileHash -LiteralPath "$base.zip" -Algorithm SHA256).Hash
+if ($actual -ne $expected -or $listed -ne $expected) { throw 'SHA-256 校验失败' }
+$dir = Join-Path $env:LOCALAPPDATA ("Taskflow-Setup-" + [guid]::NewGuid().ToString('N').Substring(0,8))
+Expand-Archive -LiteralPath "$base.zip" -DestinationPath $dir -ErrorAction Stop
+Set-Location -LiteralPath (Join-Path $dir $base) -ErrorAction Stop
+.\Taskflow.cmd doctor
+if ($LASTEXITCODE -ne 0) { throw '请先解决自检问题' }
+```
+
+**只安装 Codex**
+
+```powershell
+.\Taskflow.cmd install
+if ($LASTEXITCODE -ne 0) { throw '安装失败' }
+.\Taskflow.cmd verify
+if ($LASTEXITCODE -ne 0) { throw '验证失败' }
+```
+
+**同时安装 Codex 和 DSH**
+
+先确认 DSH 桌面 profile 已初始化，包含 `package.json` 和 `node_modules`。非默认路径请用 `--dsh-profile "实际路径"` 替换下面所有的 `--with-dsh`。
+
+```powershell
+.\Taskflow.cmd doctor --with-dsh
+if ($LASTEXITCODE -ne 0) { throw '双端自检失败' }
+.\Taskflow.cmd install --with-dsh
+if ($LASTEXITCODE -ne 0) { throw '双端安装失败' }
+.\Taskflow.cmd verify --with-dsh
+if ($LASTEXITCODE -ne 0) { throw '双端验证失败' }
+```
+
+默认安装到 `%LOCALAPPDATA%\Taskflow`。自定义目录时给每条命令追加相同的 `--target "安装目录"`。安装器备份配置并登记本地插件，无需全局安装 CLI。验证会检查 9 个 MCP 工具、缓存与侧栏资源，双端安装还会核对 DSH 登记。它不会调用模型。
+
+## 第一次使用
+
+在 Codex 新聊天中启用「任务拓扑」，或在 DSH 标准模式的右侧新增标签页中选择「任务拓扑」。旧会话可能缓存了工具定义，必要时正常退出并重新打开应用。
+
+> 使用 Taskflow 并行处理。在隔离工作区交付一份 greeting.md，内容仅为“欢迎参加试用”。由项目经理决定是否拆分，完成后给我文件路径和验证结果。不要联网，不修改原仓库。
+
+- 说「并行处理」使用 Taskflow 拓扑。说「子 Agent」使用 Codex 原生委派。简单任务可能由经理直接完成。
+- 默认在后台执行和重试。点节点查看任务、交流、产物，用「更多」查看用量和验收。点「返回拓扑」恢复原来的缩放和位置。
+- 普通任务自动推进。只想先看计划时说「只规划，等我确认」。需要 DSH 可见预览时，主动点击「查看候选预览」。
+- 真实任务会使用所选模型的额度。缺失的用量不当作零，费用估算以账单为准。
+
+## 升级、卸载与反馈
+
+升级时等任务结束，在新版解压目录沿用原安装路径和宿主配置。卸载时在保留的解压目录执行 `.\Taskflow.cmd uninstall`，自定义安装应附上原 `--target`。卸载保留项目数据和配置备份。遇到同名开发插件冲突时请停止，避免手动删除配置。
+
+当前 Beta 已通过 206 项单元测试和四种宽度的离屏测试。DSH 适配以 Windows 桌面版 0.3.0-rc.4 为对照。新版双端真实桌面交互、DSH 整窗反复弹出问题及第二台 Windows 设备仍待验证。系统与宿主的强制授权仍然生效。
+
+[详细使用说明](p1/beta/使用说明.md) · [反馈模板](p1/beta/试用反馈.md) · [提交问题](https://github.com/tc-adventureking/Taskflow/issues) · [第三方声明](notices/README.txt)
+
+反馈时请勿上传账号凭证、配置备份、原始对话或私有项目文件。

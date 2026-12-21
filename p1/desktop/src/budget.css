@@ -1,0 +1,212 @@
+.budget-total,
+.node-cost,
+.cost-summary,
+.budget-box,
+.splits,
+.cb span {
+  font-variant-numeric: tabular-nums;
+}
+.budget-total {
+  margin-top: 9px;
+  font-size: 12px;
+  line-height: 1.45;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  color: #324ea4;
+  background: #ecf1ff;
+  border: 1px solid #dae3fb;
+  border-radius: 8px;
+  max-width: 100%;
+}
+.budget-total:hover {
+  background: #e1eaff;
+}
+.budget-total i {
+  height: 11px;
+  width: 1px;
+  background: #c0cded;
+}
+.card.has-cost {
+  height: 147px;
+  padding: 12px 14px;
+}
+.card.has-cost strong {
+  margin: 8px 0;
+}
+.card.has-cost .cb {
+  padding-top: 7px;
+}
+.node-cost {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #3d5274;
+  gap: 3px;
+  margin-top: 5px;
+}
+.node-cost span:first-child {
+  font-weight: 600;
+  color: #3b54ab;
+}
+.budget-detail .cost-totals {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f2f6ff;
+  color: #203775;
+}
+.budget-detail .node-cost {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.budget-detail .splits {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px;
+  margin: 10px 0;
+  font-size: 12px;
+  color: #586883;
+}
+.splits dd {
+  margin: 0;
+  text-align: right;
+  color: #152d50;
+}
+.price-notes,
+.scroll .budget-detail p,
+.scroll .old-cost {
+  font-size: 12px;
+  color: #5b6c84;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  margin: 6px 0;
+}
+.price-notes summary {
+  cursor: pointer;
+  color: #3557b7;
+}
+.budget-box {
+  width: min(540px, 95vw);
+  max-height: 88dvh;
+  overflow: auto;
+  padding: 20px;
+  background: white;
+  border: 1px solid #d7e0f2;
+  border-radius: 16px;
+  color: #172e51;
+  box-shadow: 0 16px 54px #0d234129;
+  margin: auto;
+  text-align: left;
+}
+.budget-box::backdrop {
+  background: #10254955;
+}
+.budget-head,
+.rate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.budget-head h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.budget-head button {
+  border: 0;
+  padding: 5px;
+}
+.cost-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 13px 12px;
+  background: #f1f5ff;
+  border-radius: 10px;
+  margin: 14px 0 9px;
+  gap: 8px;
+}
+.cost-summary small {
+  color: #5c6e87;
+  font-size: 12px;
+}
+.cost-summary b {
+  display: block;
+  margin-top: 3px;
+  font-size: clamp(14px, 3.5vw, 19px);
+  color: #203c8b;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.cost-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 70px 58px 80px;
+  gap: 6px;
+  padding: 10px 4px;
+  align-items: center;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid #e8edf6;
+  border-radius: 0;
+  font-size: 13px;
+  text-align: right;
+}
+.cost-grid span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.cost-grid span {
+  overflow-wrap: anywhere;
+}
+.cost-labels {
+  font-size: 12px;
+  color: #5b6c84;
+}
+.budget-box p {
+  line-height: 1.6;
+  margin: 8px 0 0;
+  color: #5b6c84;
+  font-size: 12px;
+}
+.budget-box .rate-error {
+  color: #9a5900;
+}
+.rate-row {
+  margin-top: 16px;
+  color: #192f53;
+  font-size: 13px;
+}
+.rate-row button {
+  font-size: 12px;
+  padding: 5px 8px;
+}
+@media (max-width: 490px) {
+  .budget-box {
+    padding: 13px;
+  }
+  .cost-grid {
+    grid-template-columns: minmax(0, 1fr) 56px 47px 62px;
+    font-size: 12px;
+  }
+  .budget-total {
+    gap: 6px;
+    font-size: 11.5px;
+  }
+}
+.cache-stats {font-size:12px;line-height:1.7;margin:10px 16px;overflow-wrap:anywhere}
+
+.run-spend { background:#f2f6ff;border:1px solid #dce5f8;padding:13px 15px;border-radius:12px;color:#284685;margin-bottom:12px;overflow-wrap:anywhere }
+.run-spend > div {display:flex;gap:6px;flex-wrap:wrap;justify-content:space-between;font-size:13px}
+.run-spend progress {display:block;width:100%;height:7px;accent-color:#3759d4;margin:10px 0}
+.run-spend p {margin:6px 0 0}
+.over-limit {color:#a3460c;font-weight:600}
+
+.run-spend > .role-rates { display:grid; gap:5px; margin:10px 0; border-block:1px solid #dae4f7; padding:9px 0; font-size:12px; justify-content:stretch }
+.role-rates > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px 10px }
+.role-summary { margin:12px 0; padding:11px; border:1px solid #dce5f8; border-radius:10px; background:#f5f8ff; overflow-wrap:anywhere }
+.role-summary strong { color:#2945a3 }
+.role-summary p { margin:4px 0; font-size:12px }

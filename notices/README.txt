@@ -1,0 +1,1 @@
+OpenAI Codex CLI 0.179.0 and Playwright Core 1.66.1: Apache-2.0. See vendor/origins.json, bundled upstream archives and CLI codex-resources notices. UI includes adapted AI Elements components, FlowGram and dependencies listed in sidebar-dependencies.txt. notices.txt is the extended upstream license reference.

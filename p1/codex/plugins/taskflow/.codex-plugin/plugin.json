@@ -1,0 +1,26 @@
+{
+  "name": "taskflow",
+  "version": "0.21.0-beta.1",
+  "description": "用户要求并行处理时，用 Taskflow 任务拓扑安排依赖、执行和交付。",
+  "author": {
+    "name": "Taskflow Local"
+  },
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "任务拓扑",
+    "shortDescription": "并行 · 任务拓扑与自动交付",
+    "longDescription": "在当前聊天说「并行处理」即可用任务拓扑安排工作。项目经理按依赖调度独立节点并汇总交付。侧栏可查看节点回复、文件、交接和预算。明确说「子 Agent」时使用 Codex 原生委派。",
+    "developerName": "Taskflow Local",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "使用 taskflow 打开当前会话的任务拓扑，监控本对话。",
+      "用任务拓扑并行处理我接下来的需求，按依赖执行并在这里交付。",
+      "用 taskflow 汇报当前流程进度、代理交流和用量。"
+    ]
+  }
+}

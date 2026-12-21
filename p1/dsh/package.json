@@ -1,0 +1,27 @@
+{
+  "name": "dsh-taskflow-local",
+  "version": "0.21.0-beta.1",
+  "type": "module",
+  "description": "任务拓扑 · 产品经理对话、独立临时执行和项目交付",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "engines": {
+      "dsh": ">=0.3.0-rc.3"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ],
+      "platform": "web"
+    }
+  }
+}
