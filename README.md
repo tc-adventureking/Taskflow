@@ -8,6 +8,20 @@
 
 *示例数据来自离屏测试，图中金额仅供展示。*
 
+## 仅在 DSH 中安装
+
+适用于 Windows 11 x64、DSH 桌面端（DSH ≥ 0.3.0-rc.3）。请先确认启动 DSH 的环境中能运行 `python.exe --version`，版本为 3.13 或更高。打开「插件 → 添加插件」，输入 `github:tc-adventureking/Taskflow`。也可在已初始化的桌面 profile 使用以下命令。
+
+```powershell
+dsh plugin --profile desktop add github:tc-adventureking/Taskflow
+```
+
+重新打开 DSH，在标准模式的右侧新增标签页中选择「任务拓扑」。在当前对话中指定使用 Taskflow 和 DSH 模型，先试「只规划，等我确认」。执行模型任务会消耗所选模型的额度。
+
+- 请安装仓库根包。单独复制 `p1/dsh` 会缺少 Python 运行时和看板。
+- 市场安装使用 DSH 自身的模型服务，未附带 Codex CLI 和 Playwright。需要双端功能时按下文使用 Windows 发行包。同一 profile 只选一种安装方式，避免重复登记 `dsh-taskflow-local`。
+- 市场安装的任务数据保存在 `%LOCALAPPDATA%\Taskflow-DSH\work\p1\shared`，与发行包的数据分开。切换安装方式前请先结束正在运行的任务并备份数据。
+
 ## 让 Agent 帮你安装
 
 把下面整段发给能在本机执行 PowerShell 的 Agent。默认只装 Codex。**如果也用 DSH，把第一行改成“请安装 Codex 和 DSH 双端插件”。** DSH 装在自定义目录时，请另外提供已初始化的桌面 profile 路径。

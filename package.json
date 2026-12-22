@@ -1,0 +1,51 @@
+{
+  "name": "dsh-taskflow-local",
+  "version": "0.21.0-beta.1",
+  "type": "module",
+  "description": "Taskflow 任务拓扑 · 在 DSH 中按依赖调度多 Agent 任务，查看进度、产物和用量（Windows 11 x64，需 Python 3.13+）",
+  "main": "./p1/dsh/index.js",
+  "exports": {
+    ".": "./p1/dsh/index.js",
+    "./client": "./p1/dsh/client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "engines": {
+      "dsh": ">=0.3.0-rc.3"
+    },
+    "bundle": {
+      "patch": "./p1/dsh/cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ],
+      "platform": "web"
+    }
+  },
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tc-adventureking/Taskflow.git"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "taskflow"
+  ],
+  "files": [
+    "p1/dsh/*.js",
+    "p1/dsh/cordis.patch.yml",
+    "p1/runtime/*.py",
+    "p1/runtime/*.json",
+    "p1/runtime/*.mjs",
+    "p1/view/board.html",
+    "notices/"
+  ]
+}

@@ -27,7 +27,7 @@ import journal
 from engine import Run, validate, read, save, now, require, digest
 
 ROOT = Path(__file__).resolve().parents[2]
-STORE = ROOT / "work/p1/shared"
+STORE = pricing.DEFAULT
 _SCOPE = ContextVar("taskflow_scope", default="")
 
 
