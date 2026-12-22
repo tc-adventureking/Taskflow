@@ -1,12 +1,26 @@
-# Taskflow · 任务拓扑
+# TaskFlow · 多 Agent 团队协作与任务拓扑
 
-在 Codex 或 DeepSeek Harness（DSH）里，只和当前聊天里的项目经理对话。经理决定哪些任务自己做、哪些交给独立 Agent。前置任务通过验收后，后续节点才会启动。进度、交流、产物和用量都能从当前会话的拓扑查看。
+**简体中文** · [English](README.en.md) · [团队协作示例](#先试一次团队协作) · [反馈](https://github.com/tc-adventureking/Taskflow/issues)
+
+**在 Codex 或 DeepSeek Harness（DSH）里，把一个需求交给一支分工明确的 Agent 团队。** 主对话负责拆分、协调和验收。独立任务可以并行，依赖其他任务的节点会等上游通过验收再启动。点开任务图就能看到谁在等谁、交付了哪些文件、用量有没有上报。
+
+*TaskFlow coordinates a team of coding agents in Codex and DeepSeek Harness. [Read the English setup guide →](README.en.md)*
 
 **Windows 11 x64 · v0.21.0-beta.1 公开测试版**　[下载 Windows 安装包](https://github.com/tc-adventureking/Taskflow/releases/download/v0.21.0-beta.1/Taskflow-v0.21.0-beta.1-Windows-x64.zip) · [校验文件](https://github.com/tc-adventureking/Taskflow/releases/download/v0.21.0-beta.1/Taskflow-v0.21.0-beta.1-Windows-x64.sha256) · [版本说明](p1/beta/版本说明.md)
 
 ![Taskflow 任务拓扑示例，接口设计完成后，后端开发和回归测试分别推进，项目经理等待验收](docs/topology.png)
 
-*示例数据来自离屏测试，图中金额仅供展示。*
+*图为 Codex 端离屏示例。接口设计和回归测试已通过，后端 T2 还在实现幂等写入，最终验收在等它。金额仅供展示。*
+
+## 先试一次团队协作
+
+[只用 DSH](#仅在-dsh-中安装) · [安装 Codex 或双端版](#手动安装) · [让 Agent 帮你安装](#让-agent-帮你安装)
+
+安装后，在新对话里粘贴下面的请求。首次试用先看分工，确认后再执行。
+
+> 使用 TaskFlow 并行处理，先只规划，等我确认。实现一个 Python 库存模块，重复提交同一订单只能扣一次库存。先确定函数签名和异常约定，再由两个独立节点并行交付 inventory.py 和 test_inventory.py。最后由主对话整合文件、运行测试并报告结果。请列出各节点的文件、依赖和验收条件。
+
+如果你从第三方 Codex 目录单独安装了源码中的技能，可以先在聊天中生成分工计划。实际调度、交付和侧栏需要 Windows 完整安装包。请勿同时启用两份同名插件。
 
 ## 仅在 DSH 中安装
 
@@ -16,7 +30,7 @@
 dsh plugin --profile desktop add github:tc-adventureking/Taskflow
 ```
 
-重新打开 DSH，在标准模式的右侧新增标签页中选择「任务拓扑」。在当前对话中指定使用 Taskflow 和 DSH 模型，先试「只规划，等我确认」。执行模型任务会消耗所选模型的额度。
+重新打开 DSH，在标准模式的右侧新增标签页中选择「任务拓扑」（英文环境显示 TaskFlow）。在当前对话中指定使用 Taskflow 和 DSH 模型，先试「只规划，等我确认」。执行模型任务会消耗所选模型的额度。
 
 - 请安装仓库根包。单独复制 `p1/dsh` 会缺少 Python 运行时和看板。
 - 市场安装使用 DSH 自身的模型服务，未附带 Codex CLI 和 Playwright。需要双端功能时按下文使用 Windows 发行包。同一 profile 只选一种安装方式，避免重复登记 `dsh-taskflow-local`。
@@ -108,3 +122,7 @@ if ($LASTEXITCODE -ne 0) { throw '双端验证失败' }
 [详细使用说明](p1/beta/使用说明.md) · [反馈模板](p1/beta/试用反馈.md) · [提交问题](https://github.com/tc-adventureking/Taskflow/issues) · [第三方声明](notices/README.txt)
 
 反馈时请勿上传账号凭证、配置备份、原始对话或私有项目文件。
+
+## 许可
+
+TaskFlow 原创代码使用 [MIT 许可证](LICENSE)。第三方组件沿用各自的许可，详见[第三方声明](notices/README.txt)。[安全反馈](SECURITY.md)

@@ -181,7 +181,7 @@ export function apply(ctx) {
             guidance: {
               section: 'taskflow.manager',
               order: 'TOOL_WORKFLOW',
-              text: '用户要求 Taskflow、任务拓扑或明确指派并行开发时，由 DSH 主聊天担任项目经理。先用 taskflow_pm_context，按需用 pm_start、pm_commit 和 taskflow_delivery 推进到交付。自主选择拆分、模型、角色和验收，尊重宿主权限和预算。重大冲突登记 concerns 并复核真实调用方，未解决不得因测试通过而交付。默认仅经理对话可见。节点、调度与重试静默后台运行，勿拉起桌面、终端、其他聊天或浏览器。阻塞归纳给经理，不代点授权。仅用户明确要求可见验收时选 dsh: 目标，审阅静态候选后 taskflow_preview 仅准备预览，等用户在拓扑主动查看后，用 taskflow_interact 对同一右栏 observe 再 click，核对前后，原样提交 dshObservation；失败修复并重新预览，缺权限或无工具用 blocked，不可让人工或外部浏览器替代。dsh: 模型独立节点用 delivery=source。普通请求和明确子代理请求不触发。',
+              text: '用户要求 Taskflow、任务拓扑或明确指派并行开发时，由 DSH 主聊天担任项目经理，使用用户当前对话的语言回复。先用 taskflow_pm_context，按需用 pm_start、pm_commit 和 taskflow_delivery 推进到交付。自主选择拆分、模型、角色和验收，尊重宿主权限和预算。重大冲突登记 concerns 并复核真实调用方，未解决不得因测试通过而交付。默认仅经理对话可见。节点、调度与重试静默后台运行，勿拉起桌面、终端、其他聊天或浏览器。阻塞归纳给经理，不代点授权。仅用户明确要求可见验收时选 dsh: 目标，审阅静态候选后 taskflow_preview 仅准备预览，等用户在拓扑主动查看后，用 taskflow_interact 对同一右栏 observe 再 click，核对前后，原样提交 dshObservation；失败修复并重新预览，缺权限或无工具用 blocked，不可让人工或外部浏览器替代。dsh: 模型独立节点用 delivery=source。普通请求和明确子代理请求不触发。',
             },
           }
         : {}),

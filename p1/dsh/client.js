@@ -4,6 +4,8 @@ window.__ModuleLoader__.load({
     const React = require('react'),
       h = React.createElement
     const id = 'taskflow-local'
+    const lang = window.navigator?.language || 'zh'
+    const label = (zh, en) => /^en(?:-|$)/i.test(lang) ? en : zh
     function Icon() {
       return h(
         'svg',
@@ -33,7 +35,7 @@ window.__ModuleLoader__.load({
         url.search ||
         !/^\/[A-Za-z0-9_-]{24}\/.+\.html$/i.test(url.pathname)
       )
-        throw Error('预览地址无效')
+        throw Error(label('预览地址无效', 'Invalid preview URL'))
       return url.href
     }
     function apply(ctx) {
@@ -56,7 +58,7 @@ window.__ModuleLoader__.load({
               body: JSON.stringify({ session, ...data }),
               signal: controller.signal,
             })
-            if (!resp.ok) throw new Error('DSH 本机任务接口返回 ' + resp.status)
+            if (!resp.ok) throw new Error(label('DSH 本机任务接口返回 ', 'DSH local task endpoint returned ') + resp.status)
             return resp.json()
           }
           // A pending preview is data, never a command to surface a browser.
@@ -80,10 +82,10 @@ window.__ModuleLoader__.load({
               } catch { /* Let the manager report unavailable instead of retrying automatically. */ }
               if (!current() || pending !== item) return
               pending = null
-              setNotice(state === 'requested' ? '已请求预览 · 交互尚未验证' : '浏览器不可用 · 未验证')
+              setNotice(state === 'requested' ? label('已请求预览 · 交互尚未验证', 'Preview requested · interaction unverified') : label('浏览器不可用 · 未验证', 'Browser unavailable · unverified'))
               await post({ ack: { digest, run, revision, state, previewId } })
             } catch {
-              if (current()) setNotice('预览状态未确认，请刷新')
+              if (current()) setNotice(label('预览状态未确认，请刷新', 'Preview status unknown. Refresh to check.'))
             } finally {
               opening = false
             }
@@ -98,7 +100,7 @@ window.__ModuleLoader__.load({
               return
             const msg = { id: e.data.id, jsonrpc: '2.0' }
             try {
-              if (!session || !current()) throw Error('对话已变更，请打开当前会话的任务拓扑')
+              if (!session || !current()) throw Error(label('对话已变更，请打开当前会话的任务拓扑', 'Chat changed. Open TaskFlow in the current chat.'))
               const { selectedScope, session: ignored, ...query } = e.data.params
               const { preview, ...result } = await post({ query })
               if (!current()) return
@@ -112,7 +114,7 @@ window.__ModuleLoader__.load({
                   setNotice('')
                   validPreview(preview.url)
                   pending = preview
-                  setNotice(h('button', { type: 'button', onClick: () => openPreview(preview) }, '查看候选预览'))
+                  setNotice(h('button', { type: 'button', onClick: () => openPreview(preview) }, label('查看候选预览', 'Preview candidate')))
                 }
               }
             } catch (err) {
@@ -127,7 +129,7 @@ window.__ModuleLoader__.load({
             window.removeEventListener('message', event)
           }
         }, [session])
-        if (!session) return h('p', null, '等待 DSH 当前会话')
+        if (!session) return h('p', null, label('等待 DSH 当前会话', 'Waiting for the current DSH session'))
         return h(
           'div',
           {
@@ -137,7 +139,7 @@ window.__ModuleLoader__.load({
           notice && h('small', { role: 'status', style: { padding: 8 } }, notice),
           h('iframe', {
             ref,
-            title: '任务拓扑',
+            title: label('任务拓扑', 'TaskFlow'),
             src: '/taskflow-local/view',
             sandbox: 'allow-scripts allow-downloads',
             style: {
@@ -156,13 +158,13 @@ window.__ModuleLoader__.load({
           ctx.sidebarRightTabs.register({
             id,
             kind: id,
-            title: () => '任务拓扑',
+            title: () => label('任务拓扑', 'TaskFlow'),
             guide: [
               {
                 id: 'taskflow',
                 order: 18,
-                title: () => '任务拓扑',
-                description: () => '查看当前 DSH 会话的任务与交付',
+                title: () => label('任务拓扑', 'TaskFlow'),
+                description: () => label('查看当前 DSH 会话的任务与交付', 'View tasks and deliverables for this DSH session'),
                 icon: Icon,
               },
             ],
@@ -171,7 +173,7 @@ window.__ModuleLoader__.load({
       )
       for (const [name, component] of [
         ['sidebar.right.pane.tab', Panel],
-        ['sidebar.right.pane.tab.title', () => h('span', null, '任务拓扑')],
+        ['sidebar.right.pane.tab.title', () => h('span', null, label('任务拓扑', 'TaskFlow'))],
       ]) {
         ctx.effect(
           () =>

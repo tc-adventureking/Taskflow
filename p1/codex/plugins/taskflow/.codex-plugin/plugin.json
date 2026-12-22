@@ -1,26 +1,45 @@
 {
   "name": "taskflow",
   "version": "0.21.0-beta.1",
-  "description": "用户要求并行处理时，用 Taskflow 任务拓扑安排依赖、执行和交付。",
+  "description": "Plan multi-agent coding tasks with file ownership, dependencies and acceptance checks. Run the task graph with the Windows desktop runtime.",
   "author": {
-    "name": "Taskflow Local"
+    "name": "tc-adventureking",
+    "url": "https://github.com/tc-adventureking/Taskflow"
   },
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
-    "displayName": "任务拓扑",
-    "shortDescription": "并行 · 任务拓扑与自动交付",
-    "longDescription": "在当前聊天说「并行处理」即可用任务拓扑安排工作。项目经理按依赖调度独立节点并汇总交付。侧栏可查看节点回复、文件、交接和预算。明确说「子 Agent」时使用 Codex 原生委派。",
-    "developerName": "Taskflow Local",
+    "displayName": "TaskFlow 任务拓扑",
+    "shortDescription": "多 Agent 团队协作 · Plan parallel coding tasks",
+    "longDescription": "在对话中规划团队分工、依赖与验收。Windows 完整版可调度任务并查看交付。Plan team handoffs in chat. Install the Windows runtime for execution and the sidebar.",
+    "developerName": "tc-adventureking",
     "category": "Developer Tools",
     "capabilities": [
       "Read",
       "Write"
     ],
     "defaultPrompt": [
-      "使用 taskflow 打开当前会话的任务拓扑，监控本对话。",
-      "用任务拓扑并行处理我接下来的需求，按依赖执行并在这里交付。",
-      "用 taskflow 汇报当前流程进度、代理交流和用量。"
-    ]
-  }
+      "用 TaskFlow 规划并行开发与测试。列出文件分工、依赖和验收，等我确认。",
+      "Use TaskFlow to plan parallel work. Show file owners, dependencies and checks before execution.",
+      "使用 TaskFlow 打开当前会话的任务拓扑。"
+    ],
+    "composerIcon": "./assets/icon.svg",
+    "websiteURL": "https://github.com/tc-adventureking/Taskflow",
+    "logo": "./assets/icon.svg"
+  },
+  "repository": "https://github.com/tc-adventureking/Taskflow",
+  "license": "MIT",
+  "homepage": "https://github.com/tc-adventureking/Taskflow",
+  "keywords": [
+    "taskflow",
+    "codex-plugin",
+    "multi-agent",
+    "agent-orchestration",
+    "parallel-development",
+    "dag",
+    "ai-coding",
+    "task-graph",
+    "workflow-automation",
+    "mcp"
+  ]
 }
