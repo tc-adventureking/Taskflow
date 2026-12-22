@@ -10,7 +10,11 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT = ROOT / "work/p1/shared"
+# Keep market-installed sessions outside the package across pnpm upgrades.
+DATA_ROOT = ROOT
+if ROOT.parent.name == "node_modules" and ROOT.name == "dsh-taskflow-local":
+    DATA_ROOT = Path(os.environ["LOCALAPPDATA"]) / "Taskflow-DSH"
+DEFAULT = DATA_ROOT / "work/p1/shared"
 SOURCE = Path(__file__).with_name("standard.json")
 API = "https://developers.openai.com/api/docs/pricing.md"
 CODEX = "https://learn.chatgpt.com/docs/pricing.md"
