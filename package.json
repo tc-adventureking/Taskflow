@@ -2,7 +2,7 @@
   "name": "dsh-taskflow-local",
   "version": "0.21.0-beta.1",
   "type": "module",
-  "description": "Taskflow 任务拓扑 · 在 DSH 中按依赖调度多 Agent 任务，查看进度、产物和用量（Windows 11 x64，需 Python 3.13+）",
+  "description": "TaskFlow 任务拓扑 · 多 Agent 分工、并行开发与验收 | Multi-agent workflows for DeepSeek Harness (Windows 11 x64, Python 3.13+)",
   "main": "./p1/dsh/index.js",
   "exports": {
     ".": "./p1/dsh/index.js",
@@ -35,9 +35,18 @@
     "url": "git+https://github.com/tc-adventureking/Taskflow.git"
   },
   "keywords": [
+    "taskflow",
     "deepseek-harness",
     "dsh-plugin",
-    "taskflow"
+    "multi-agent",
+    "agent-orchestration",
+    "parallel-execution",
+    "task-graph",
+    "dag",
+    "ai-coding",
+    "workflow-automation",
+    "多智能体",
+    "任务编排"
   ],
   "files": [
     "p1/dsh/*.js",
@@ -47,5 +56,6 @@
     "p1/runtime/*.mjs",
     "p1/view/board.html",
     "notices/"
-  ]
+  ],
+  "license": "MIT"
 }
