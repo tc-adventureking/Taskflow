@@ -314,6 +314,8 @@ function Edges({ host }: { host: React.RefObject<HTMLDivElement | null> }) {
 }
 function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
   const { ns } = useContext(ui)
+  const rail = useRef<HTMLInputElement>(null)
+  const scrollListener = useRef<{ dispose(): void } | null>(null)
   const root = useRef<HTMLDivElement>(null),
     ctx = useRef<FreeLayoutPluginContext | null>(null)
   // The inspector resizes the wide canvas. Save the user's transform only
@@ -355,8 +357,64 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
       canDeleteNode: () => false,
       onAllLayersRendered(c) {
         ctx.current = c
+        const config = c.playground.config
+        const syncRail = () => {
+          if (!rail.current || !root.current) return
+          const half = root.current.clientHeight / 2
+          const distance = (ns.length * 220 + 180) * config.zoom
+          const y = config.scrollData.scrollY
+          rail.current.min = String(Math.min(y, -half - (vertical ? 150 * config.zoom : distance / 2)))
+          rail.current.max = String(Math.max(y, -half + (vertical ? distance : distance / 2)))
+          rail.current.value = String(y)
+        }
+        scrollListener.current?.dispose()
+        scrollListener.current = config.onConfigChanged(syncRail)
+        syncRail()
         requestAnimationFrame(() => c.document.fitView(false))
       },
+    }
+  }, [])
+  useEffect(() => {
+    const board = root.current!
+    const outside = (e: Event) =>
+      !(e.target instanceof Element) || !board.contains(e.target) ||
+      !!e.target.closest('input, textarea, select, [contenteditable=true], dialog, [role=dialog], .zoom')
+    const wheel = (e: WheelEvent) => {
+      const config = ctx.current?.playground.config
+      if (!config || outside(e) || e.defaultPrevented || e.ctrlKey || e.metaKey ||
+          e.shiftKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY) || config.zoomDisable) return
+      e.preventDefault()
+      e.stopPropagation()
+      const { zoom, minZoom, maxZoom, scrollX, scrollY } = config.config
+      const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? board.clientHeight : 1)
+      const scale = Math.min(maxZoom, Math.max(minZoom, zoom * Math.exp(-pixels * 0.0015)))
+      const anchor = config.getPosFromMouseEvent(e, true)
+      void config.scroll({
+        zoom: scale,
+        scrollX: scrollX + anchor.x * (scale - zoom),
+        scrollY: scrollY + anchor.y * (scale - zoom),
+      }, false)
+    }
+    const keys = (e: KeyboardEvent) => {
+      const config = ctx.current?.playground.config
+      if (!config || outside(e) || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey ||
+          e.shiftKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
+      e.preventDefault()
+      e.stopPropagation()
+      void config.scroll({ scrollY: config.scrollData.scrollY + (e.key === 'ArrowUp' ? -64 : 64) }, false)
+    }
+    const focusCanvas = (e: PointerEvent) => {
+      if (!outside(e) && !(e.target as Element).closest('button, a, [tabindex] *[role=button]'))
+        board.focus({ preventScroll: true })
+    }
+    board.addEventListener('wheel', wheel, { capture: true, passive: false })
+    board.addEventListener('keydown', keys, true)
+    board.addEventListener('pointerdown', focusCanvas, true)
+    return () => {
+      board.removeEventListener('wheel', wheel, true)
+      board.removeEventListener('keydown', keys, true)
+      board.removeEventListener('pointerdown', focusCanvas, true)
+      scrollListener.current?.dispose()
     }
   }, [])
   useEffect(() => {
@@ -372,11 +430,19 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
     return () => ro.disconnect()
   }, [])
   return (
-    <div ref={root} className="board">
+    <div ref={root} className="board" tabIndex={0} aria-label="任务拓扑，滚轮缩放，上下方向键移动">
       <FreeLayoutEditorProvider {...props}>
         <EditorRenderer className="editor" />
       </FreeLayoutEditorProvider>
       <Edges host={root} />
+      <input ref={rail} className="board-rail" type="range" step="any" aria-label="上下移动画布"
+        onInput={e => void ctx.current?.playground.config.scroll({ scrollY: e.currentTarget.valueAsNumber }, false)}
+        onKeyDown={e => {
+          if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+          e.preventDefault()
+          e.stopPropagation()
+          void ctx.current?.playground.config.scroll({ scrollY: e.currentTarget.valueAsNumber + (e.key === 'ArrowUp' ? -64 : 64) }, false)
+        }} />
       <div className="zoom">
         <button title="缩小" onClick={() => ctx.current?.playground.config.zoomout(false)}>
           <Minus />
@@ -1268,9 +1334,6 @@ function App({ shared, changeRoute }: { shared: string; changeRoute: (shared: st
                             <p>交付方式 · {n.delivery === 'source' ? '只读会话提交源码' : '独立工作区'}</p>
                           )}
                           {!!n.files?.length && <p>负责文件 · {n.files.join('、')}</p>}
-                          {!preview && run?.estimate?.perNode?.[n.id]?.credits != null && (
-                            <p>计划用量 · {run.estimate.perNode[n.id].credits.toFixed(3)} 积分</p>
-                          )}
                           {!preview && run?.estimate?.perNode?.[n.id]?.seconds != null && (
                             <p>
                               预计开发 {run.estimate.perNode[n.id].seconds?.toFixed(1)} 秒 ·{' '}

@@ -195,62 +195,31 @@ def decision(files, choices, book, primary, records, facts):
         return None
     pm = planning.predict(files, primary, "host", "pm", book, records)
 
-    soloRisk = planning.success_cost(pm["credits"], [pm])
+    from split_advice import _dependency_path
+
     single = round(pm["seconds"] + penalty(files, facts), 1)
     result = []
     for choice in choices:
         roles = choice["roles"]
-        owner = {f: i for i, r in enumerate(roles) for f in r["files"]}
-        edges = sum(
-            owner[a] != owner[b]
-            for a, row in facts.items()
-            for b in row["uses"]
-            if a in owner and b in owner
-        )
-        cost = planning.overhead(roles, records, book, primary, edges)
-        eta = (
-            max(r["seconds"] + penalty(r["files"], facts) for r in roles)
-            + cost["seconds"]
-        )
-        # Coordination is heuristic. Source tokens are excluded until a plan is chosen.
-        import economy
-
-        added = sum(
-            economy.estimate(
-                (sum(f.get("size", 0) for f in facts.values()) // 3, 0, 0),
-                pricing.rate(role["model"], book),
-            )
-            for role in roles[1:]
-        )
-        delta = choice["credits"] + cost["credits"] + added - pm["credits"]
-        risk = planning.success_cost(pm["credits"] + delta, roles)
+        path = _dependency_path(roles, [set(r["files"]) for r in roles], facts)
+        if not path:
+            continue
+        cost = planning.overhead(roles, records, book, primary, path[1])
+        peak = max(r["seconds"] + penalty(r["files"], facts) for r in roles)
         result.append(
             dict(
                 goal=choice["goal"],
-                successCost=risk,
-                riskAdjustedDelta=round(delta + risk["extra"] - soloRisk["extra"], 3),
-                cross=edges,
+                cross=path[1],
                 coordination=cost,
-                secondsSaved=round(single - eta, 1),
-                creditsAdded=round(delta, 3),
+                secondsSaved=round(single - peak - cost["seconds"], 1),
             )
         )
-    best = max(
-        result,
-        key=lambda r: r["secondsSaved"] - 6 * r["riskAdjustedDelta"],
-        default=None,
-    )
-    strategy = (
+    best = max(result, key=lambda r: r["secondsSaved"], default=None)
+    advice = (
         "inspect"
-        if any(r["parsed"] is False for r in facts.values())
-        else "solo"
-        if not best or best["secondsSaved"] <= max(3, 6 * best["riskAdjustedDelta"])
+        if any(r.get("parsed") is False for r in facts.values())
         else best["goal"]
+        if best and best["secondsSaved"] > 3
+        else "solo"
     )
-    return dict(
-        advice=strategy,
-        managerOnly=dict(
-            seconds=single, credits=round(pm["credits"], 3), successCost=soloRisk
-        ),
-        alternatives=result,
-    )
+    return dict(advice=advice, managerOnly=dict(seconds=single), alternatives=result)

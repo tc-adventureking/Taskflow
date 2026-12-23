@@ -90,7 +90,7 @@ FIELDS["properties"]["after"] = obj(seq=dict(type="integer"), expected=TEXT, bas
 START = dict(
     name="taskflow_pm_start",
     title="项目经理 · 快速开工",
-    description="明确交付文件时使用。新版本传 context.after，预算超标保留方案只传 draft 和 budgetReason。经理决定是否拆分，预计超预算且有充分理由可首次传 budgetReason，reason 写简短理由，own 为经理文件，tests 是 unittest 最低数，0 不运行 unittest。可选 preflight 用宿主工具验收候选，页面优先 iab: 加目标，经理在 Codex 内置可见浏览器实测。可选 branches 并发独立节点，节点看不到原对话，共享验收原文放 requirements，模块接口放 contract，型号档位按 context.models。已有源码传 baseline 或直接用 inspect 一次绑定开工。启动后立刻 pm_commit。预览、人工验收和复杂依赖走 pm_propose。",
+    description="明确交付文件时使用。新版本传 context.after，仅用户明确指定预算时传 targetCredits。reason 写简短理由，并行开发默认 own=[]，节点承担调查、开发与测试，经理仅规划和验收；独立交付时 own 列经理文件，tests 是 unittest 最低数，0 不运行 unittest。可选 preflight 用宿主工具验收候选，页面优先 iab: 加目标，经理在 Codex 内置可见浏览器实测。可选 branches 并发独立节点，节点看不到原对话，共享验收原文放 requirements，模块接口放 contract，型号档位按 context.models。已有源码传 baseline 或直接用 inspect 一次绑定开工。own 为空用 taskflow_delivery(park=true)，否则 pm_commit。预览、人工验收和复杂依赖走 pm_propose。",
     inputSchema=dict(
         type="object",
         additionalProperties=False,
@@ -179,6 +179,8 @@ def expand(data):
     ):
         if key in data:
             plan[key] = data[key]
+    if branches and data["own"] == []:
+        plan.setdefault("preflight", "经理核对合并候选与测试证据后验收。")
     after = data.get("after")
     if "after" in data:
         require(
@@ -210,7 +212,8 @@ def compact(data):
             "seq",
             "base",
             "current",
-            "soloCredits",
+            "budgetLive",
+            "split",
             "project",
             "models",
             "concerns",
@@ -243,11 +246,10 @@ def compact(data):
         if not recommended and decision["alternatives"]:
             view["decision"]["bestSplit"] = max(
                 decision["alternatives"],
-                key=lambda x: x["secondsSaved"]
-                - 6 * x.get("riskAdjustedDelta", x["creditsAdded"]),
+                key=lambda x: x["secondsSaved"],
             )
         if recommended:
-            view["decision"]["estimate"] = recommended
+            view["decision"]["timing"] = recommended
             view["decision"]["roles"] = next(
                 (
                     c["roles"]
@@ -259,25 +261,92 @@ def compact(data):
     return view
 
 
+def context_view(data):
+    """No unsolicited transcript or source excerpts. Explicit reads stay scoped."""
+    data.pop("recent", None)
+    current = data.get("current")
+    if current:
+        current.pop("estimate", None)
+        for row in current.get("tasks", {}).values():
+            row.pop("output_excerpt", None)
+            if row.get("error"):
+                row["error"] = "节点失败，详情可按节点查阅"
+        if "plan" in current:
+            plan = current["plan"]
+            current["plan"] = {
+                "name": plan["name"],
+                "nodes": [
+                    {
+                        k: n[k]
+                        for k in ("id", "mode", "delivery", "files", "needs")
+                        if k in n
+                    }
+                    for n in plan["nodes"]
+                ],
+            }
+    return data
+
+
 def receipt(data):
-    if data.get("status") != "delivered" or not data.get("integration"):
-        return data
-    return {
-        **{
-            k: data[k]
+    from result_view import compact_result, safe_detail
+
+    if data.get("status") == "delivered" and data.get("integration"):
+        for field in ("run", "version", "final", "file", "workspaces"):
+            if field not in data:
+                raise KeyError(field)
+    view = compact_result(data)
+    if "tasks" in data:
+        view["tasks"] = {
+            k: {"status": v.get("status")} for k, v in data["tasks"].items()
+        }
+    if "workspaces" in data:
+        view["workspaces"] = data["workspaces"]
+    if (
+        data.get("content")
+        and not data.get("integration")
+        and not data.get("workspaces")
+    ):
+        view["content"] = data["content"][:500]
+    if isinstance(data.get("diagnostic"), str):
+        view["diagnostic"] = safe_detail(data["diagnostic"])
+    if (data.get("diagnostic") or {}) and isinstance(data["diagnostic"], dict):
+        if str(data["diagnostic"].get("summary", "")).startswith("验收环境不可用"):
+            view["diagnostic"]["summary"] = "验收环境不可用，未验证。"
+    for key in (
+        "budgetLive",
+        "budget",
+        "after",
+        "canUpgrade",
+        "missing",
+        "repairsLeft",
+        "attempt",
+        "effort",
+        "model",
+        "unified",
+    ):
+        if key in data:
+            view[key] = data[key]
+    if data.get("status") == "needs_recovery":
+        view.pop("task", None)
+    if data.get("workspaces") and data.get("final") in data["workspaces"]:
+        view["workspace"] = data["workspaces"][data["final"]]
+    if (data.get("candidate") or {}).get("visibleBrowser"):
+        view["candidate"]["visibleBrowser"] = data["candidate"]["visibleBrowser"]
+    host = (data.get("integration") or {}).get("host")
+    if host:
+        view.setdefault("integration", {})["host"] = {
+            k: host[k]
             for k in (
-                "run",
-                "version",
-                "status",
-                "final",
-                "file",
-                "integration",
-                "managerPhase",
+                "action",
+                "digest",
+                "artifactSha256",
+                "resolutions",
+                "iabObservation",
+                "dshObservation",
             )
-            if k != "managerPhase" or k in data
-        },
-        **({"concerns": data["concerns"]} if data.get("concerns") else {}),
-        **({"unified": data["unified"]} if "unified" in data else {}),
-        "workspace": data["workspaces"][data["final"]],
-        **({"after": data["after"]} if "after" in data else {}),
-    }
+            if k in host
+        }
+    if data.get("error") or data.get("status") == "failed":
+        view["error"] = "执行未通过，请按失败节点查阅证据"
+        view["failed"] = [k for k, t in data.get("tasks", {}).items() if t.get("error")]
+    return view

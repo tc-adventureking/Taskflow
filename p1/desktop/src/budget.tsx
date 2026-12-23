@@ -134,6 +134,7 @@ export function UsagePanel({
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const s = run.estimate, x = run.charges
+  const target = run.plan.targetCredits
   const b = run.budget
   if (!b) return null
   const u=run.unified
@@ -147,13 +148,14 @@ export function UsagePanel({
         <p>输入 {val(u.input)} · 命中 {val(u.cached)}（{u.hitRate==null?'未知':(100*u.hitRate).toFixed(1)+'%'}） · 输出 {val(u.output)}</p>
         <p>API 等价 {range(u.low,u.high)} · Codex 已知积分 {u.codexCredits?.toFixed(4)??'未知'} · 实扣未知</p>
         <p>用量缺失 {u.missing} · 无报价 {u.unpriced} · 当前轮结束时补录</p>
+        {target != null && <p>Codex 目标 {target.toFixed(2)} 积分{u.codexCredits != null && ` · ${u.codexCredits > target ? "超出" : "暂余"} ${Math.abs(target-u.codexCredits).toFixed(2)}`}</p>}
         {u.rows.map((r,i)=><p key={i}>{r.role} · {r.route} · {r.model??'型号未知'} {r.failed?' · 失败':''}<br/>输入含缓存 {r.tokens!=null&&r.output!=null?val(r.tokens-r.output):'未知'} · 命中 {val(r.cached)} · 输出 {val(r.output)} · {range(r.low,r.high)}{r.resolved&&<><br/>请求 {r.requested} · 适配器 {r.resolved} · 服务端 {r.reported??'未独立回报'}</>}</p>)}
         <small>{u.source}</small>
       </dialog>
     </>
   }
   const stage = run.stageBudget
-  const combined: Usage | undefined = x && (x.pm || stage) ? {
+  const combined: Usage | undefined = x && (x.pm || stage || x.reportedManager != null) ? {
     tokens: (b.tokens ?? 0) + (x.pm?.tokens ?? 0) + (stage?.tokens ?? 0),
     credits: x.known,
     usd: b.usd == null || (x.pm && x.pm.usd == null) ? null : b.usd + (x.pm?.usd ?? 0) + (stage?.usd ?? 0),
@@ -162,9 +164,9 @@ export function UsagePanel({
     output: (b.output ?? 0) + (x.pm?.output ?? 0) + (stage?.output ?? 0),
     written: (b.written ?? 0) + (x.pm?.written ?? 0) + (stage?.written ?? 0),
   } : undefined
-  const pmCost: Usage | undefined = x && (x.pm || stage) ? {
+  const pmCost: Usage | undefined = x && (x.pm || stage || x.reportedManager != null) ? {
     tokens: x.pm || stage?.tokens != null ? (x.pm?.tokens ?? 0)+(stage?.tokens ?? 0) : null,
-    credits: x.pm || stage?.credits != null ? x.managerKnown ?? x.pm?.credits ?? null : null,
+    credits: x.pm || stage?.credits != null || x.reportedManager != null ? x.managerKnown ?? x.pm?.credits ?? null : null,
     usd: x.pm?.usd != null || stage?.usd != null ? (x.pm?.usd ?? 0)+(stage?.usd ?? 0) : null,
   } : undefined
   const manager = run.plan.nodes.find(n => n.mode === 'pm')
@@ -185,11 +187,11 @@ export function UsagePanel({
         <ChartNoAxesColumn size={15} />
         {s && x ? (
           <>
-            <span>{x.complete ? '全组估价' : '已知小计'}</span>
-            <b>{x.known.toFixed(2)} / {s.target.toFixed(2)} 积分</b>
+            <span>{x.complete ? '已计合计' : '已知小计'}</span>
+            <b>{x.known.toFixed(2)} 积分{target != null && ` / 目标 ${target.toFixed(2)}`}</b>
             <i />
-            <span className={x.forecast > s.target ? 'over-limit' : ''}>
-              {x.complete ? '含主会话' : !x.pm ? '主会话待计' : stopped ? '已含主会话' : '预计 '+x.forecast.toFixed(2)}
+            <span className={target != null && x.known > target ? 'over-limit' : ''}>
+              {x.complete ? '含主会话' : !x.pm ? x.reportedManager != null ? '主会话待更新' : '主会话待计' : stopped ? '已含主会话' : '计量中'}
             </span>
           </>
         ) : b.tokens == null ? (
@@ -215,31 +217,29 @@ export function UsagePanel({
           </button>
         </div>
         {s && x && <section className="run-spend">
-          <div><strong>全流程预算</strong><span>目标 {s.target.toFixed(2)} 积分</span></div>
-          <progress value={Math.min(x.known,s.target)} max={s.target} aria-label="已知费用占预算比例" />
-          <div><span>{x.complete ? '全组估价' : '已知用量估价'} {x.known.toFixed(2)}</span>
-            <b className={x.remaining < 0 ? 'over-limit' : ''}>{x.remaining < 0 ? '超出 ' : x.complete ? '剩余 ' : '暂余 '}{Math.abs(x.remaining).toFixed(2)} 积分</b></div>
-          <p>项目经理 · {s.primary}<br/>{x.pm ? countTokens(x.pm.tokens)+' Tokens · '+x.pm.credits.toFixed(3)+' 积分' : '本轮用量未取得，未计入小计'}</p>
+          <div><strong>已上报用量</strong><span>{x.known.toFixed(2)} 积分</span></div>
+          {target != null && <>
+            <progress value={Math.min(x.known, target)} max={target} aria-label="已知费用占预算比例" />
+            <div><span>目标 {target.toFixed(2)} 积分</span>
+              <b className={x.known > target ? 'over-limit' : ''}>{x.known > target ? '超出 ' : '暂余 '}{Math.abs(target - x.known).toFixed(2)} 积分</b></div>
+          </>}
+          <p>主会话按发起回合累计，同一回合多次运行不能重复相加。拓扑节点与经理阶段仅含本次运行。用量可能延迟上报。</p>
+          <p>项目经理 · {s.primary}<br/>{x.pm ? countTokens(x.pm.tokens)+' Tokens · '+x.pm.credits.toFixed(3)+' 积分' : x.reportedManager != null ? '沿用上次已报 '+x.reportedManager.toFixed(3)+' 积分，等待更新' : '本轮用量未取得，未计入小计'}</p>
           {run.managerStages?.map((phase,i)=><p key={i}>经理{phase.phase==='repair'?'修订 '+phase.revision:'开发'} · {phase.model} {phase.effort}<br/>{countTokens(phase.cost.tokens)} Tokens · {phase.cost.credits == null ? '用量待核' : credits(phase.cost)} · {phase.status==='submitted'?'已提交':phase.status==='failed'?'未提交':'运行中'}{phase.limits && <><br/>阶段上限 {phase.limits.hard} 秒 · 首次输出 {phase.limits.first} 秒 · 停滞 {phase.limits.idle} 秒</>}{phase.stopReason && <><br/>{phase.stopReason==='first_output'?'首段输出超时':phase.stopReason==='stalled'?'输出停滞':phase.stopReason==='deadline'?'达到阶段上限':'阶段已停止'}</>}</p>)}
           {stage && <p>经理已知合计 · {x.managerKnown?.toFixed(3)} 积分</p>}
           {manager && <p className="assignment"><b>{solo ? '经理独立交付' : '经理与 '+(run.plan.nodes.length-1)+' 个节点协作'}</b>{manager.reason && <><br/>{manager.reason}</>}</p>}
           {solo ? null : <p>独立节点 · {s.worker}<br/>{countTokens(b.tokens)} Tokens · {b.credits == null ? '等待上报' : credits(b)}</p>}
-          {run.projectFacts && <p>已核对 {Object.keys(run.projectFacts).length} 份项目源码 · 引用开销已纳入启动估价</p>}
-          <p>{x.complete ? '已交付' : stopped ? '未交付' : run.status==='delivered' ? '已交付，费用待核' : '预计完成 '+x.forecast.toFixed(2)+' 积分'} · 单人参考 {s.solo.toFixed(2)} 积分
-            {!stopped && !stage?.partial && x.premium != null && ' · '+(x.premium>0?'+':'')+x.premium.toFixed(1)+'%'}</p>
+          {run.projectFacts && <p>已核对 {Object.keys(run.projectFacts).length} 份项目源码 · 按节点范围引用</p>}
           {s.perNode && <div className="role-rates">{run.plan.nodes.map(n => {
             const row=run.tasks[n.id], rate=s.perNode?.[n.id]
             return <div key={n.id}><span>{n.id} · {n.role || n.title}</span><span>{row?.model || rate?.model} · {row?.effort || rate?.effort || '主会话'}</span></div>
           })}</div>}
-          {s.successCost?.credits != null && <p>计入历史首检失败风险后约 {s.successCost.credits.toFixed(2)} 积分 · {s.successCost.samples} 个同类观察，供规划参考</p>}
           {s.schedule && solo && <p className="schedule">预计开发 {s.schedule.peak.toFixed(1)} 秒 · 未启动独立节点</p>}
           {s.schedule && !solo && <p className="schedule">启动时预计开发 {s.schedule.peak.toFixed(1)} 秒 · {s.schedule.dispatch==='listed'?'按计划顺序':'动态调度'}<br/>
             经理 {s.schedule.pmSeconds.toFixed(1)} 秒 / 独立分支 {s.schedule.workerSeconds.toFixed(1)} 秒<br/>
             预计经理等待 {s.schedule.pmWait.toFixed(1)} 秒，未计入规划及集成</p>}
-          {s.stress != null && <p className={s.atRisk ? 'over-limit' : ''}>用量上浮情景 · {s.stress.toFixed(2)} 积分{s.atRisk ? ' · 可能超预算' : ''}{run.plan.budgetReason && <><br/>{run.plan.budgetReason}</>}</p>}
           {run.workTiming && <p className="work-timing">协作窗口 {run.workTiming.overlap.toFixed(1)} 秒 · 首次提交<br/>
             经理等待 {run.workTiming.pmWait.toFixed(1)} 秒 / 节点等待 {run.workTiming.workerWait.toFixed(1)} 秒</p>}
-          <p>{s.total != null && <>启动估价 {s.total.toFixed(2)} 积分 · </>}{s.basis}<br/>按标准速度估算，目标用于提醒。主会话按发起回合统计。</p>
         </section>}
         <div className="cost-summary">
           <div>
@@ -247,7 +247,7 @@ export function UsagePanel({
             <b>{countTokens(shown.tokens)}</b>
           </div>
           <div>
-            <small>预估积分</small>
+            <small>折算积分</small>
             <b>{amount(shown.credits, 2)}</b>
           </div>
           <div>
@@ -255,7 +255,7 @@ export function UsagePanel({
             <b>{usd(shown)}</b>
           </div>
         </div>
-        <p className="cache-stats">{scope}输入命中率 {cacheRate(shown)} · 未缓存 {countTokens(shown.input)} · 已缓存 {countTokens(shown.cached)} · 输出 {countTokens(shown.output)}<br />{combined ? '含项目经理及已上报的节点，按各自型号分别计价。' : '节点合计含缓存，按类型估价。主对话另计。'}</p>
+        <p className="cache-stats">{scope}输入命中率 {cacheRate(shown)} · 未缓存 {countTokens(shown.input)} · 已缓存 {countTokens(shown.cached)} · 输出 {countTokens(shown.output)}<br />{combined ? '含项目经理及已上报的节点，按各自型号分别计价。' : '节点合计含缓存，按上报用量折算。主对话另计。'}</p>
         <div className="cost-grid cost-labels">
           <span>任务</span>
           <span>Tokens</span>

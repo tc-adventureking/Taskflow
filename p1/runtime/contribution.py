@@ -121,6 +121,36 @@ def revised_files(wd, files, *, source=None):
     return out
 
 
+def revision_guard(root, state):
+    """Keep the existing submit barrier until integration actually begins."""
+    import routing
+
+    row = state["tasks"][state["final"]]
+    if not row.get("attempt"):
+        ensure(not slot(root, state, 0).exists(), "项目经理已提交本版，不能换版")
+        return False
+    rev = row.get("needsFix", 0)
+    ensure(
+        not row.get("sealedForDelivery") and not routing.active(root, state, rev),
+        "当前候选已封存或阶段仍在运行",
+    )
+    if rev:
+        ensure(not slot(root, state, rev).exists(), "候选已有待处理决定")
+    return True
+
+
+def pending_revision(root):
+    from engine import read
+
+    for path in root.glob("cmd-*.json"):
+        try:
+            if read(path).get("op") == "revise":
+                return True
+        except FileNotFoundError:
+            continue
+    return False
+
+
 def submit(root, state, version, revision, files):
     from engine import save, read
 
@@ -134,6 +164,7 @@ def submit(root, state, version, revision, files):
         "本流程没有可提交的项目经理任务",
     )
     ensure(version == state.get("applied"), "流程版本不匹配")
+    ensure(not pending_revision(root), "计划变更正在应用")
     target = slot(root, state, revision)
     fingerprint = hashlib.sha256(
         json.dumps(files, sort_keys=True, ensure_ascii=False).encode()
@@ -279,6 +310,7 @@ def visible_evidence(plan, decision):
 
 
 def decide(root, state, version, revision, decision):
+    ensure(not pending_revision(root), "计划变更正在应用")
     from engine import save
 
     row = state["tasks"][state["final"]]
@@ -395,13 +427,18 @@ async def integrate(flow, k, wd, node):
     revision = 0
     while True:
         p = slot(flow.dir, flow.state, revision)
-        if not revision:
-            row["awaitingManager"] = True
-            flow.snapshot()
-        async with asyncio.timeout(1200):
-            while not p.is_file() or flow.paused:
-                await asyncio.sleep(0.18)
-        blob = read(p)
+        integrate_only = not revision and node.get("files") == [] and node.get("needs")
+        if integrate_only:
+            # No synthetic source submission or extra model round trip.
+            blob = {}
+        else:
+            if not revision:
+                row["awaitingManager"] = True
+                flow.snapshot()
+            async with asyncio.timeout(1200):
+                while not p.is_file() or flow.paused:
+                    await asyncio.sleep(0.18)
+            blob = read(p)
         decision = blob.get("decision")
         row["processingRevision"] = revision
         previous = row.pop("repairManifest", None)
@@ -433,7 +470,10 @@ async def integrate(flow, k, wd, node):
                 raise ValueError(reason)
             if decision["action"] == "accept":
                 ensure(
-                    (flow.state["plan"].get("preflight") or judgment.findings(flow.dir))
+                    (
+                        workload.preflight(flow.state["plan"])
+                        or judgment.findings(flow.dir)
+                    )
                     and row["checkResult"]["ok"],
                     "内置验收未通过",
                 )
@@ -449,7 +489,7 @@ async def integrate(flow, k, wd, node):
                 )
                 return "经理完成交付前验证。" + decision["summary"]
             ensure(decision["action"] == "recheck", "验收决定无效")
-        else:
+        elif not integrate_only:
             files = validate_files(blob["files"])
             fingerprint = hashlib.sha256(
                 json.dumps(blob["files"], sort_keys=True, ensure_ascii=False).encode()
@@ -516,7 +556,8 @@ async def integrate(flow, k, wd, node):
         flow.log("integration", k, revision=revision, **result)
         if (
             result["ok"]
-            and not flow.state["plan"].get("preflight")
+            and not workload.preflight(flow.state["plan"])
+            and not pending_revision(flow.dir)
             and await judgment.auto_close(flow, row)
         ):
             return (

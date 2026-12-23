@@ -7,7 +7,7 @@ import shutil
 
 APP = Path(__file__).resolve().parents[1]
 INFO = APP / "installation.json"
-BETA = "0.21.0-beta.1"
+BETA = "0.21.0-beta.2"
 CONFIG = json.loads(INFO.read_bytes()) if INFO.is_file() else {}
 MANIFEST = APP / "codex/plugins/taskflow/.codex-plugin/plugin.json"
 VERSION = CONFIG.get("version") or (

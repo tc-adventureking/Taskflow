@@ -68,10 +68,10 @@ export type Run = {
   unified?:NativeUsage & {rows:(NativeUsage & {role:string;route:string;model?:string;failed?:boolean;requested?:string;resolved?:string;reported?:string})[];missing:number;unpriced:number;hitRate:number|null;codexCredits:number|null;source:string}
   projectFacts?: Record<string,{lines:number;size:number;branches:number;tests:number;parsed:boolean|null;uses:string[];kind:string}>
   workTiming?: {pmSeconds:number;workerSeconds:number;pmWait:number;workerWait:number;overlap:number}|null
-  estimate?: { successCost?:{credits:number|null;samples:number;extra:number};primary:string; worker:string; target:number; solo:number; total?:number; stress?:number; atRisk?:boolean; schedule?:{pmSeconds:number;workerSeconds:number;peak:number;pmWait:number;dispatch:string}; perNode?:Record<string,{credits:number;referenceCredits?:number;seconds?:number;samples?:number;passed?:number;model:string;effort?:string;reserve?:number}>; basis:string }
+  estimate?: { primary:string; worker:string; target?:number; schedule?:{pmSeconds:number;workerSeconds:number;peak:number;pmWait:number;dispatch:string}; perNode?:Record<string,{seconds?:number;samples?:number;passed?:number;model:string;effort?:string}>; }
   managerStages?: {phase:string;model:string;effort:string;revision:number;status:string;cost:Cost;stopReason?:string;limits?:{hard:number;first:number;idle:number}}[]
   stageBudget?: Budget
-  charges?: { managerKnown?:number;known:number; complete:boolean; forecast:number; remaining:number; premium:number|null
+  charges?: { reportedManager?:number|null; managerKnown?:number;known:number; complete:boolean; remaining?:number
     pm?: { tokens:number; credits:number; usd:number|null; input:number; cached:number; written:number; output:number; model:string; closed:boolean } | null }
   dialogue?: Entry[]
   budget?: Budget
@@ -163,7 +163,7 @@ addEventListener('message', (e) => {
 let connection: Promise<void> | undefined
 async function connect() {
   await rpc('ui/initialize', {
-    appInfo: { name: 'taskflow', version: '0.21.0-beta.1' },
+    appInfo: { name: 'taskflow', version: '0.21.0-beta.2' },
     appCapabilities: {},
     protocolVersion: '2026-01-26',
   })

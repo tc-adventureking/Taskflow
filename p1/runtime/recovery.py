@@ -62,9 +62,7 @@ def advise(state, key, p):
         action=action,
         reason=why,
         alternative=option,
-        requiresBudgetReason=bool(
-            option and estimate["stress"] + option["credits"] > estimate["target"]
-        ),
+        budgetExhausted=bool(state.get("budgetLive", {}).get("exhausted")),
         advisory=True,
     )
 
@@ -255,34 +253,10 @@ def submit(root, state, args):
             or planning.EFFORT.get(effort, 0) > planning.EFFORT.get(row["effort"], 0),
             "同型号升级需提高推理强度",
         )
-        quote = planning.predict(
-            spec["files"], model, effort, spec.get("delivery", "workspace"), book, []
-        )["credits"]
-        s = state["estimate"]
-        reserve = sum(
-            t.get("escalation", {}).get("credits", 0) for t in state["tasks"].values()
-        )
-        for other in state["tasks"].values():
-            wait = other.get("pendingRecovery")
-            if wait:
-                otherfile = slot(root, wait["ticket"])
-                if otherfile.is_file():
-                    reserve += (
-                        json.loads(otherfile.read_bytes())
-                        .get("config", {})
-                        .get("credits", 0)
-                    )
-        projected = round(max(s["stress"], s["total"]) + reserve + quote, 5)
-        budget = args.get("budgetReason", "")
-        if projected > s["target"]:
-            ensure(
-                isinstance(budget, str) and 0 < len(budget.strip()) <= 600,
-                f"含经理及升级估计 {projected} 积分，高于目标。请接管或用 budgetReason 说明必要性。",
-            )
+        live = economy.refresh_budget(state, root)
+        ensure(not live.get("exhausted"), "已达到指定预算，请接管")
         decision.update(
-            config=dict(model=model, effort=effort, credits=quote),
-            projected=projected,
-            budgetReason=budget,
+            config=dict(model=model, effort=effort),
         )
     save(dst, decision)
 

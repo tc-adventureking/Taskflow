@@ -311,8 +311,7 @@ footer {
   background-color: transparent;
 }
 .board .workflow-port,
-.board [data-port-id],
-.board .gedit-playground-scrollbar {
+.board [data-port-id] {
   visibility: hidden;
 }
 .wrap {
@@ -728,3 +727,30 @@ footer {
     overflow-wrap: anywhere;
   }
 }
+
+.board-rail {
+  position: absolute;
+  inset: 10px 2px auto auto;
+  z-index: 4;
+  margin: 0;
+  height: calc(100% - 70px);
+  width: 12px;
+  writing-mode: vertical-lr;
+  direction: ltr;
+  appearance: none;
+  background: transparent;
+  cursor: ns-resize;
+}
+.board-rail::-webkit-slider-runnable-track {
+  width: 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.board-rail::-webkit-slider-thumb {
+  appearance: none;
+  width: 6px;
+  height: 32px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 45%, transparent);
+}
+.board-rail:hover::-webkit-slider-thumb { background: currentColor; }

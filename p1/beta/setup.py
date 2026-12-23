@@ -20,7 +20,7 @@ import uuid
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
-VERSION = "0.21.0-beta.1"
+VERSION = "0.21.0-beta.2"
 MARKET = "taskflow-local"
 ID = "taskflow@" + MARKET
 HOME = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex").absolute()

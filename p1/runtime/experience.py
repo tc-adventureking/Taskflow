@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import json
+import cost_profile
 from statistics import median
 
 SEED = Path(__file__).with_name("experience.json")
@@ -68,8 +69,22 @@ def rows(state):
         return []
     tasks = state["tasks"]
     pm = tasks[state["final"]]
-    first = len(pm.get("contributions", [])) == 1 and not any(
-        state.get("previous", {}).values()
+    integrate_only = any(
+        n["id"] == state["final"] and n.get("files") == [] and n.get("needs")
+        for n in state["plan"]["nodes"]
+    )
+    checks = [e for e in state.get("events", []) if e["kind"] == "integration"]
+    first = (
+        not any(state.get("previous", {}).values())
+        and len(pm.get("contributions", [])) == (0 if integrate_only else 1)
+        and (
+            not integrate_only
+            or (
+                len(checks) == 1
+                and checks[0].get("ok") is True
+                and checks[0].get("revision", 0) == 0
+            )
+        )
     )
     ok = (
         state["status"] == "delivered"
@@ -155,6 +170,9 @@ def rows(state):
                     seconds=(end - a["started"]) / 1000,
                     kinds=signature(n["files"]),
                     tokens=[m["input"] + m.get("written", 0), m["cached"], m["output"]],
+                    **cost_profile.observe(
+                        m, a.get("requestCount"), a.get("contextBytes")
+                    ),
                     ok=ok and a.get("status") == "done",
                 )
             )

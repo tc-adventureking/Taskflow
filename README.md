@@ -6,7 +6,9 @@
 
 *TaskFlow coordinates a team of coding agents in Codex and DeepSeek Harness. [Read the English setup guide →](README.en.md)*
 
-**Windows 11 x64 · v0.21.0-beta.1 公开测试版**　[下载 Windows 安装包](https://github.com/tc-adventureking/Taskflow/releases/download/v0.21.0-beta.1/Taskflow-v0.21.0-beta.1-Windows-x64.zip) · [校验文件](https://github.com/tc-adventureking/Taskflow/releases/download/v0.21.0-beta.1/Taskflow-v0.21.0-beta.1-Windows-x64.sha256) · [版本说明](p1/beta/版本说明.md)
+工作区节点可批量调查、修改和测试，经理默认收到简短回执和证据路径。交付前可在原图追加需求，更新相关节点及下游，保留无关分支的验收结果。画布内直接滚轮缩放，用上下方向键或拖动右侧滑块移动。
+
+**Windows 11 x64 · v0.21.0-beta.2 公开测试版**　[下载 Windows 安装包](https://github.com/tc-adventureking/Taskflow/releases/download/v0.21.0-beta.2/Taskflow-v0.21.0-beta.2-Windows-x64.zip) · [校验文件](https://github.com/tc-adventureking/Taskflow/releases/download/v0.21.0-beta.2/Taskflow-v0.21.0-beta.2-Windows-x64.sha256) · [版本说明](p1/beta/版本说明.md)
 
 ![Taskflow 任务拓扑示例，接口设计完成后，后端开发和回归测试分别推进，项目经理等待验收](docs/topology.png)
 
@@ -42,10 +44,10 @@ dsh plugin --profile desktop add github:tc-adventureking/Taskflow
 
 ```text
 请在当前 Windows 用户下安装 Codex 的 Taskflow 插件。
-只从 https://github.com/tc-adventureking/Taskflow/releases/tag/v0.21.0-beta.1
-下载 Taskflow-v0.21.0-beta.1-Windows-x64.zip 和同名 .sha256 文件。
+只从 https://github.com/tc-adventureking/Taskflow/releases/tag/v0.21.0-beta.2
+下载 Taskflow-v0.21.0-beta.2-Windows-x64.zip 和同名 .sha256 文件。
 用 Get-FileHash -Algorithm SHA256 计算 ZIP 摘要，核对校验文件和下方固定值，任何一处不符就停止。
-10bf445a63b4f7202c17314fefa98415dee5e851bbfebb13c4b26f575ed2d797
+87d4d94e51ebcc41d83746291714d6a33c2c4736621288afe61f8e0d52cc5f88
 
 确认 Windows 11 x64、Python 3.13+、Codex 桌面端和足够的磁盘空间。
 完整解压到新的本地目录，进入含 Taskflow.cmd 的子目录。保留解压目录和安装器的配置备份。
@@ -66,8 +68,8 @@ dsh plugin --profile desktop add github:tc-adventureking/Taskflow
 2. 阅读自检输出。缺少可选的 Node.js 或 Edge 会影响部分代码检查或无头浏览器回归。自检通过后，选择下方的一种安装方式。
 
 ```powershell
-$base = 'Taskflow-v0.21.0-beta.1-Windows-x64'
-$expected = '10bf445a63b4f7202c17314fefa98415dee5e851bbfebb13c4b26f575ed2d797'
+$base = 'Taskflow-v0.21.0-beta.2-Windows-x64'
+$expected = '87d4d94e51ebcc41d83746291714d6a33c2c4736621288afe61f8e0d52cc5f88'
 $listed = ((Get-Content -LiteralPath "$base.sha256" -Raw).Trim() -split '\s+')[0]
 $actual = (Get-FileHash -LiteralPath "$base.zip" -Algorithm SHA256).Hash
 if ($actual -ne $expected -or $listed -ne $expected) { throw 'SHA-256 校验失败' }
@@ -111,13 +113,13 @@ if ($LASTEXITCODE -ne 0) { throw '双端验证失败' }
 - 说「并行处理」使用 Taskflow 拓扑。说「子 Agent」使用 Codex 原生委派。简单任务可能由经理直接完成。
 - 默认在后台执行和重试。点节点查看任务、交流、产物，用「更多」查看用量和验收。点「返回拓扑」恢复原来的缩放和位置。
 - 普通任务自动推进。只想先看计划时说「只规划，等我确认」。需要 DSH 可见预览时，主动点击「查看候选预览」。
-- 真实任务会使用所选模型的额度。缺失的用量不当作零，费用估算以账单为准。
+- 真实任务会使用所选模型的额度。积分按已上报的用量折算，缺测时标示已知小计。只有指定预算后才显示目标和余额，实际扣费以账单为准。
 
 ## 升级、卸载与反馈
 
 升级时等任务结束，在新版解压目录沿用原安装路径和宿主配置。卸载时在保留的解压目录执行 `.\Taskflow.cmd uninstall`，自定义安装应附上原 `--target`。卸载保留项目数据和配置备份。遇到同名开发插件冲突时请停止，避免手动删除配置。
 
-当前 Beta 已通过 206 项单元测试和四种宽度的离屏测试。DSH 适配以 Windows 桌面版 0.3.0-rc.4 为对照。新版双端真实桌面交互、DSH 整窗反复弹出问题及第二台 Windows 设备仍待验证。系统与宿主的强制授权仍然生效。
+本版通过 [264 项离线回归和四种宽度的离屏测试](docs/verification-beta2.md)。DSH 适配以 Windows 桌面版 0.3.0-rc.4 为对照。新版双端真实桌面交互、DSH 整窗反复弹出问题及第二台 Windows 设备仍待验证。系统与宿主的强制授权仍然生效。
 
 [详细使用说明](p1/beta/使用说明.md) · [反馈模板](p1/beta/试用反馈.md) · [提交问题](https://github.com/tc-adventureking/Taskflow/issues) · [第三方声明](notices/README.txt)
 

@@ -53,6 +53,10 @@ def write(path, text):
 
 
 def save(path, obj):
+    if path.name == "state.json":
+        # Keep every event durable while avoiding indentation on the hot path.
+        write(path, json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
+        return
     write(path, json.dumps(obj, ensure_ascii=False, indent=2))
 
 
@@ -270,9 +274,19 @@ class Run:
             record.setdefault("messages", []).append(data["text"])
         if kind == "process":
             record.update(pid=data["pid"])
+        if kind == "repair_budget":
+            quote = self.state.get("estimate")
+            if not quote:
+                return True
+            live = economy.refresh_budget(self.state, self.dir)
+            self.snapshot()
+            return not live.get("exhausted")
         if kind == "usage":
             if "usage" in data:
+                before = record.get("tokens") or 0
                 metering.update(record, data["usage"])
+                if (record.get("tokens") or 0) > before:
+                    record["requestCount"] = record.get("requestCount", 0) + 1
             elif metering.number(data.get("tokens")):
                 record["tokens"] = data["tokens"]
             self.snapshot()
@@ -383,6 +397,7 @@ class Run:
             )
             return self.emit(k, kind, **data)
 
+        emit.can_repair = lambda: emit("repair_budget")
         return emit
 
     async def perform(self, k):
@@ -451,6 +466,18 @@ class Run:
                         _pageTitle=self.state["plan"].get("pageTitle"),
                         _worker=choice.get("model"),
                         _effort=choice.get("effort"),
+                    )
+                    if t.get("revisedFromAttempt") and mode == "codex":
+                        prior = self.state["previous"][k][-1]
+                        wd0 = self.dir / k / str(prior["attempt"]) / "workspace"
+                        manifest = prior["manifest"]
+                        names = [p for p in node["files"] if p in manifest]
+                        spec["_reference"] = {
+                            **spec["_reference"],
+                            **recovery.read_files(wd0, names, manifest),
+                        }
+                    t["contextBytes"] = sum(
+                        len(v.encode("utf8")) for v in spec["_reference"].values()
                     )
                     if t.get("escalated"):
                         prev = self.state["previous"][k][-1]
@@ -536,6 +563,8 @@ class Run:
             else:
                 self.accept(k)
         except asyncio.CancelledError:
+            if t is not self.tasks[k]:
+                return  # a superseded integration must not touch the new attempt
             if t["status"] == "held":
                 self.log("suspended", k)
                 return
@@ -579,11 +608,8 @@ class Run:
         plan = proposal["plan"]
         can_revise(self.state, plan)
         if workload.coordinated(plan):
-            require(
-                not contribution.slot(self.dir, self.state, 0).exists(),
-                "项目经理已提交本版，不能换版",
-            )
-            self.state["estimate"] = economy.preflight(
+            late = contribution.revision_guard(self.dir, self.state)
+            projection = economy.preflight(
                 plan,
                 pricing.load(pricing.DEFAULT),
                 self.dir.parent,
@@ -591,6 +617,10 @@ class Run:
                 facts=self.state.get("projectFacts"),
                 native=self.state["estimate"].get("dsh"),
             )
+            if late:
+                self.reintegrate(proposal, projection)
+                return
+            self.state["estimate"] = projection
         self.state.setdefault("versions", []).append(self.state["plan"])
         self.state.update(applied=proposal["id"], plan=plan, final=validate(plan))
         self.nodes = {n["id"]: n for n in plan["nodes"]}
@@ -602,6 +632,72 @@ class Run:
         self.log(
             "revised", proposal=proposal["id"], dialogue=proposal.get("dialogue", [])
         )
+        self.signal.set()
+
+    def reintegrate(self, proposal, projection):
+        """Publish a fully checked replacement before cancelling the old PM attempt."""
+        import copy
+        from revision import affected
+
+        old = self.state
+        plan = proposal["plan"]
+        final = old["final"]
+        changed = affected(old, plan)
+        require(
+            final in changed and re.fullmatch(r"[a-f0-9]{16}", proposal["id"]),
+            "变更必须重新验收且使用有效版本",
+        )
+        for k in self.nodes:
+            if k != final:
+                self.checked(k)
+        pm = self.tasks[final]
+        if pm.get("repairManifest") is not None:
+            handoff.verify(self.workspace(final), pm["repairManifest"])
+        staged = copy.deepcopy(old)
+        staged.setdefault("versions", []).append(old["plan"])
+        staged.setdefault("priorVersions", []).append(old["applied"])
+        require(proposal["id"] not in staged["priorVersions"], "不能复用旧版本")
+        staged.update(
+            plan=plan,
+            applied=proposal["id"],
+            estimate=projection,
+            generation=old.get("generation", 0) + 1,
+        )
+        staged.pop("warning", None)
+        rows = staged["tasks"]
+        for node in plan["nodes"]:
+            key = node["id"]
+            if key not in changed:
+                continue
+            prior = rows.get(key, {})
+            if prior.get("attempt"):
+                staged.setdefault("previous", {}).setdefault(key, []).append(prior)
+            rows[key] = dict(
+                status="waiting",
+                attempt=prior.get("attempt", 0),
+                revisedFrom=prior.get("attempt", 0),
+            )
+        live = economy.refresh_budget(staged, self.dir)
+        require(not (live.get("exhausted") and changed - {final}), "已达到指定预算")
+        events = staged["events"]
+        events.append(
+            dict(
+                seq=len(events) + 1,
+                at=now(),
+                kind="revised",
+                node=None,
+                proposal=proposal["id"],
+                affected=sorted(changed),
+                dialogue=proposal.get("dialogue", []),
+            )
+        )
+        # One writer, no await: a failed atomic replace leaves the old job intact.
+        save(self.dir / "state.json", staged)
+        job = self.active.pop(final, None)
+        self.state, self.tasks = staged, rows
+        self.nodes = {n["id"]: n for n in plan["nodes"]}
+        if job is not None:
+            job.cancel()
         self.signal.set()
 
     def control(self, action, k=None):
@@ -754,8 +850,22 @@ class Run:
                             break
                         if t["status"] != "ready":
                             continue
+                        if (
+                            self.state.get("estimate")
+                            and self.nodes[k]["mode"] == "codex"
+                        ):
+                            live = economy.refresh_budget(self.state, self.dir)
+                            if live.get("exhausted"):
+                                t.update(
+                                    status="failed",
+                                    error="已达到指定预算，未启动本节点",
+                                )
+                                self.log("failed", k, error=t["error"])
+                                self.signal.set()
+                                continue
                         attempt = t["attempt"] + 1
-                        if t.get("attempt"):
+                        revised_from = t.get("revisedFrom")
+                        if t.get("attempt") and revised_from is None:
                             self.state.setdefault("previous", {}).setdefault(
                                 k, []
                             ).append(dict(t))
@@ -763,6 +873,8 @@ class Run:
                         escalate = t.get("escalate", False)
                         t.clear()
                         t.update(status="running", attempt=attempt, started=now())
+                        if revised_from:
+                            t["revisedFromAttempt"] = revised_from
                         if escalate:
                             t["escalated"] = True
                             if config:

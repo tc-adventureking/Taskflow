@@ -1,6 +1,6 @@
 {
   "name": "dsh-taskflow-local",
-  "version": "0.21.0-beta.1",
+  "version": "0.21.0-beta.2",
   "type": "module",
   "description": "任务拓扑 · 产品经理对话、独立临时执行和项目交付",
   "main": "./index.js",

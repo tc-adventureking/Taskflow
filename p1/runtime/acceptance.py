@@ -157,6 +157,8 @@ async def check_and_repair(peer, node, cwd, emit, check=None):
             return
         if attempt:
             raise Rejected("节点自检修订后仍失败 " + str(result["errors"])[:230])
+        if hasattr(emit, "can_repair") and emit.can_repair() is False:
+            raise Rejected("实时预算不足，暂停自动修订，交由经理接管")
         first = result
         names = [k for k in node["_assigned"] if k in result["errors"]]
         if "tests" in result["errors"] or not names:

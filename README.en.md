@@ -22,7 +22,7 @@ Review the plan. The two workers should use the same interface and own different
 | Codex desktop, optionally alongside DSH | Use the Windows release below. It includes the CLI and Playwright Core. |
 | A file ownership and dependency plan in chat | The standalone Codex skill can draft a plan without a local TaskFlow server. Execution and the board require the desktop setup. |
 
-Use one installation per host profile. Disable a standalone copy before installing the full plugin. The published v0.21.0-beta.1 Windows ZIP predates the new source documentation and planning fallback. The board and parts of the installer use Chinese labels.
+Use one installation per host profile. Disable a standalone copy before installing the full plugin. The board and parts of the installer use Chinese labels.
 
 ## DeepSeek Harness only
 
@@ -40,13 +40,15 @@ This installation stores local work under `%LOCALAPPDATA%\Taskflow-DSH\work\p1\s
 
 ## Codex or both desktop apps
 
-**Windows 11 x64 · v0.21.0-beta.1** · [Installer ZIP](https://github.com/tc-adventureking/Taskflow/releases/download/v0.21.0-beta.1/Taskflow-v0.21.0-beta.1-Windows-x64.zip) · [SHA-256 file](https://github.com/tc-adventureking/Taskflow/releases/download/v0.21.0-beta.1/Taskflow-v0.21.0-beta.1-Windows-x64.sha256) · [Release page](https://github.com/tc-adventureking/Taskflow/releases/tag/v0.21.0-beta.1)
+Workspace nodes can batch investigation, edits and tests. The lead receives short receipts and evidence paths by default. Before delivery, revising the graph reruns affected nodes and their dependents while preserving independent results. Credits reflect reported usage. A balance appears only for an explicit budget. Use the wheel over the board to zoom and the arrow keys or right scrollbar to move vertically.
+
+**Windows 11 x64 · v0.21.0-beta.2** · [Installer ZIP](https://github.com/tc-adventureking/Taskflow/releases/download/v0.21.0-beta.2/Taskflow-v0.21.0-beta.2-Windows-x64.zip) · [SHA-256 file](https://github.com/tc-adventureking/Taskflow/releases/download/v0.21.0-beta.2/Taskflow-v0.21.0-beta.2-Windows-x64.sha256) · [Release page](https://github.com/tc-adventureking/Taskflow/releases/tag/v0.21.0-beta.2)
 
 Use a signed-in Codex desktop app with local plugin and sidebar support, [Python 3.13+](https://www.python.org/downloads/), and about 2 GB free. The ZIP is unsigned. The auto-generated source archives omit bundled dependencies. Download both linked files to the same folder, open PowerShell there, and verify the release before installing.
 
 ```powershell
-$base = 'Taskflow-v0.21.0-beta.1-Windows-x64'
-$expected = '10bf445a63b4f7202c17314fefa98415dee5e851bbfebb13c4b26f575ed2d797'
+$base = 'Taskflow-v0.21.0-beta.2-Windows-x64'
+$expected = '87d4d94e51ebcc41d83746291714d6a33c2c4736621288afe61f8e0d52cc5f88'
 $listed = ((Get-Content -LiteralPath "$base.sha256" -Raw).Trim() -split '\s+')[0]
 $actual = (Get-FileHash -LiteralPath "$base.zip" -Algorithm SHA256).Hash
 if ($actual -ne $expected -or $listed -ne $expected) { throw 'SHA-256 mismatch' }
@@ -96,6 +98,6 @@ Use **TaskFlow** and **并行处理** for a managed run. An explicit request for
 
 Let running work finish before upgrading. Keep the extracted setup folder and reuse its options. For the Windows package, run `.\Taskflow.cmd uninstall` with the original target and host options to remove the plugin. Project data and configuration backups are retained. Do not delete conflicting installations manually.
 
-The beta release reports 206 unit tests and offscreen checks at four widths. Testing on a second Windows machine and live dual-host checks, including repeated DSH window pop-ups, remain outstanding. Include host and Python versions and a minimal reproduction in [issues](https://github.com/tc-adventureking/Taskflow/issues). Keep chats, private files, credentials and configuration backups out of public reports.
+The [beta 2 checks](docs/verification-beta2.md) covered 264 offline tests and four board widths. Testing on a second Windows machine and live dual-host checks, including repeated DSH window pop-ups, remain outstanding. Include host and Python versions and a minimal reproduction in [issues](https://github.com/tc-adventureking/Taskflow/issues). Keep chats, private files, credentials and configuration backups out of public reports.
 
 [Security](SECURITY.md) · [Chinese user guide](p1/beta/使用说明.md) · [MIT license](LICENSE) for original TaskFlow code · [Third-party notices](notices/README.txt)

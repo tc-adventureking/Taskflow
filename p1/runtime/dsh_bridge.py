@@ -192,7 +192,7 @@ def dispatch(req):
             view.setdefault("models", {}).update(host["models"])
             view["computerUse"] = host.get("computerUse", False)
             view["hostNote"] = (
-                "当前 DSH 经理。dsh: 型号用 delivery=source 独立流，无工具，无主聊天。其他型号走 Codex。积分预测仅含 Codex 部分。默认不打开桌面和其他对话。按需可见 dsh: 验收用 taskflow_interact 操作同一右栏，缺权限用 blocked。"
+                "当前 DSH 经理。dsh: 型号用 delivery=source 独立流，无工具，无主聊天。其他型号走 Codex。积分仅计已上报的 Codex 用量。默认不打开桌面和其他对话。按需可见 dsh: 验收用 taskflow_interact 操作同一右栏，缺权限用 blocked。"
             )
             if isinstance(view.get("development"), dict):
                 view["development"]["checks"] = view["hostNote"]

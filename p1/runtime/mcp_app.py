@@ -17,6 +17,7 @@ import experience
 import planning
 import survey
 import brief
+import split_advice
 from gateway import reply, ROOT
 
 from manager import PLAN, TEXT, obj, CONCERNS
@@ -66,14 +67,14 @@ CONTEXT["inputSchema"]["properties"]["files"] = dict(
     items=TEXT,
     minItems=1,
     maxItems=24,
-    description="可选，交付文件清单，比较分支耗时、历史样本和含经理价格",
+    description="可选，交付文件清单，比较依赖、分支耗时和历史样本",
 )
 CONTEXT["inputSchema"]["properties"]["inspect"] = dict(
     type="array",
     items=TEXT,
     minItems=1,
     maxItems=16,
-    description="可选，已授权的当前项目相对源码文件，返回结构、引用版本及代码，绑定最多192KB，返回最多48KB。不传机密。",
+    description="可选，绑定当前项目源码，默认只返回结构。显式传 read 子集才返回原文，绑定最多192KB，返回最多48KB。不传机密。",
 )
 CONTEXT["inputSchema"]["properties"]["brief"] = dict(
     type="boolean", description="首次只返回分析、型号与推荐，省略展开候选"
@@ -101,7 +102,7 @@ MAYBE_TEXT = {"type": ["string", "null"]}
 PROPOSE = dict(
     name="taskflow_pm_propose",
     title="项目经理 · 规划并执行",
-    description="用于并行任务拓扑。先读 taskflow_pm_context。不要将原生子 Agent 请求提交为拓扑。用户给出明确交付需求时 execution=auto，提交完整计划即自动启动或更新流程，会消耗 Codex 额度，代码节点在独立目录运行。不要让用户点启动。仅询问、需求不全时 plan=null，用户明确只看计划或要先确认才用 preview。seq、base、expected=current.id 或 null。任务 T1 等，1 至 24 个，limit 1 至 4，唯一末端。仅明确要求人工验收时 review=true。可仅用一个 pm 节点独立交付，也可自选 codex 节点和唯一 pm 末端。按 context.models 为每个 codex 自选 model、effort，所有成员都填 role、reason、files，pm 不填型号强度。每个文件只归一人。公共约定放 contract。预算含经理，默认 soloCredits。末端 pm 时立即 taskflow_pm_commit 提交开发文件并等待，其他情况用 taskflow_delivery。",
+    description="用于并行任务拓扑。先读 taskflow_pm_context。不要将原生子 Agent 请求提交为拓扑。用户给出明确交付需求时 execution=auto，提交完整计划即自动启动或更新流程，会消耗 Codex 额度，代码节点在独立目录运行。不要让用户点启动。仅询问、需求不全时 plan=null，用户明确只看计划或要先确认才用 preview。seq、base、expected=current.id 或 null。任务 T1 等，1 至 24 个，limit 1 至 4，唯一末端。仅明确要求人工验收时 review=true。可仅用一个 pm 节点独立交付，也可自选 codex 节点和唯一 pm 末端。按 context.models 为每个 codex 自选 model、effort，所有成员都填 role、reason、files，pm 不填型号强度。每个文件只归一人。公共约定放 contract。仅明确预算时传 targetCredits，计入已上报的当轮经理和本次节点用量。优先让节点开发，调查和测试选 workspace，pm 的 files=[] 时用 taskflow_delivery 等待并验收。",
     inputSchema=obj(
         execution={
             "type": "string",
@@ -193,7 +194,7 @@ COMMIT["inputSchema"]["properties"].update(
 RECOVER = dict(
     name="taskflow_pm_recover",
     title="项目经理 · 接管或改派",
-    description="仅当返回 needs_recovery，使用返回的 run/version/node/ticket。inspect 按 paths 取失败源码。takeover 用 files 每文件一处唯一 find/replace 或全文修复并复验。upgrade 指定 model、effort 和 reason，仅该节点换配置一次，超预算需要 budgetReason。stop 终止本节点。除 inspect 外必填 reason。默认等待下个决策或交付。",
+    description="仅当返回 needs_recovery，使用返回的 run/version/node/ticket。inspect 按 paths 取失败源码。takeover 用 files 每文件一处唯一 find/replace 或全文修复并复验。upgrade 指定 model、effort 和 reason，仅该节点换配置一次，用量已达到指定预算时改由经理接管。stop 终止本节点。除 inspect 外必填 reason。默认等待下个决策或交付。",
     inputSchema=obj(
         run=TEXT,
         version=TEXT,
@@ -236,6 +237,10 @@ DELIVERY = dict(
             run=TEXT,
             park={"type": "boolean"},
             seconds={"type": "integer", "minimum": 0, "maximum": 15},
+            brief={
+                "type": "boolean",
+                "description": "默认摘要，仅显式 false 返回完整回执",
+            },
         ),
         required=["run"],
     ),
@@ -425,7 +430,8 @@ def dispatch(method, p):
                 result = dict(
                     ok=True,
                     data=brief.receipt(receipt)
-                    if p["arguments"].get("brief") is True
+                    if p["arguments"].get("brief") is not False
+                    and p["arguments"].get("action") != "inspect"
                     else receipt,
                 )
             except (ValueError, TypeError, KeyError, OSError) as e:
@@ -450,6 +456,12 @@ def dispatch(method, p):
                 if p["name"] == "taskflow_delivery"
                 else reply({**args, "op": "pm_history"})
             )
+            if (
+                p["name"] == "taskflow_delivery"
+                and result.get("ok")
+                and args.get("brief") is not False
+            ):
+                result["data"] = brief.receipt(result["data"])
             return dict(
                 content=[
                     dict(type="text", text=json.dumps(result, ensure_ascii=False))
@@ -496,9 +508,11 @@ def dispatch(method, p):
                 project = {}
                 if "inspect" in args:
                     project = survey.capture(
-                        args["inspect"], gateway._SCOPE.get(), bound="read" in args
+                        args["inspect"], gateway._SCOPE.get(), bound=True
                     )
-                    if "read" in args:
+                    if "read" not in args:
+                        project["source"] = {}
+                    else:
                         names = args["read"]
                         if not isinstance(names, list) or not all(
                             isinstance(k, str) and k in project["source"] for k in names
@@ -529,14 +543,31 @@ def dispatch(method, p):
                         records,
                         project.get("facts", {}),
                     )
-                    data["comparison"] = (
-                        "建议供自选。decision 为相对经理独立交付的节时与增价估计，含缓存、引用、跨模块及按分支数校准的历史返工估算。假设独立并发，peak 为最长预计开发秒数，gap 为分支差，不含规划和集成。samples 为同类历史次数，passed 为其中全组首交通过次数。successCost 按历史内部首检返工风险折算，零样本不报成功成本，不等同于外验通过率。"
-                    )
+                    facts = project.get("facts", {})
+                    if data["decision"]:
+                        needs_workspace = any(
+                            experience.kind(f) == "test" for f in args["files"]
+                        ) or any(
+                            f.get("tests") or f.get("parsed") is False
+                            for f in facts.values()
+                        )
+                        data["split"] = split_advice.recommend(
+                            data["decision"],
+                            data["choices"],
+                            facts,
+                            needs_workspace=needs_workspace,
+                            remaining=(data.get("budgetLive") or {}).get("remaining"),
+                        )
+                        if data["decision"]["advice"] != "inspect":
+                            data["decision"]["advice"] = data["split"]["strategy"]
+                    data["comparison"] = "关键路径时间含协调，首检样本仅反映本机历史。"
                 obj["data"]["unit"] = (
                     "标准积分/百万 [未缓存输入,命中,输出]，项目经理由当前主会话担任，项目经理自定分工与强度"
                 )
                 if args.get("brief") is True:
                     obj["data"] = brief.compact(obj["data"])
+                if args.get("brief") is not False:
+                    obj["data"] = brief.context_view(obj["data"])
                 if args.get("development") is True:
                     obj["data"]["development"] = dict(
                         hostHelper=str(

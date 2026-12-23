@@ -176,9 +176,15 @@ def validate(plan):
             )
         files = n.get("files")
         require(
-            isinstance(files, list) and 1 <= len(files) <= 24, k + " 需要列出负责的文件"
+            isinstance(files, list)
+            and (
+                1 <= len(files) <= 24
+                or (not files and mode == "pm" and bool(n["needs"]))
+            ),
+            k + " 需要列出负责的文件",
         )
-        validate_files([dict(path=f, content="_") for f in files])
+        if files:
+            validate_files([dict(path=f, content="_") for f in files])
         names.extend(files)
         if mode == "pm":
             require(
@@ -209,6 +215,17 @@ def validate(plan):
         ),
         "文件重名、跨角色重复或文件与目录冲突",
     )
+
+
+def preflight(plan):
+    if plan.get("preflight"):
+        return plan["preflight"]
+    if any(
+        n.get("mode") == "pm" and n.get("files") == [] and n.get("needs")
+        for n in plan.get("nodes", [])
+    ):
+        return "经理核对合并候选与测试证据后验收。"
+    return None
 
 
 def weight(path):

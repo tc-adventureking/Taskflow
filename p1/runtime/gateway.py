@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import os
 from contextvars import ContextVar
 import json
 import sys
@@ -209,6 +210,7 @@ def spawn(flow):
                     _SCOPE.get(),
                 ],
                 cwd=flow.dir,
+                env={**os.environ, "TASKFLOW_METER_THREAD": survey.THREAD.get() or ""},
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,
@@ -307,6 +309,8 @@ def launch(plan, manager, proposal=None):
             (turn or {}).get("model") or economy.PRIMARY,
             facts=snap["facts"] if snap else None,
         )
+    if projection:
+        live = economy.check_start(projection, plan, turn)
     run = Run(storage() / "runs", plan)
     if (
         proposal
@@ -324,6 +328,7 @@ def launch(plan, manager, proposal=None):
         run.state["projectFacts"] = snap["facts"]
     if projection:
         run.state["estimate"] = projection
+        run.state["budgetLive"] = live
         if turn:
             run.state["turnRef"] = turn["key"]
     if plan.get("reuse") and current():
@@ -359,30 +364,17 @@ def start_planned(key, state, manager):
             s = get(rid)
             proj = s["estimate"]
             pm_node = next(n for n in s["plan"]["nodes"] if n["mode"] == "pm")
-            hint = (
-                "倾向直接 files，避免串行等待"
-                if not pm_node.get("needs") or proj["over"]
-                else "可路由独立且约定充分的部分，与节点同时开发"
-            )
             started.update(
                 managerFiles=next(
                     n["files"] for n in s["plan"]["nodes"] if n["mode"] == "pm"
                 ),
-                estimate=proj["total"] if not proj.get("dsh") else None,
-                **(
-                    {"codexNodeCredits": proj["total"], "billingNote": proj["basis"]}
-                    if proj.get("dsh")
-                    else {}
-                ),
                 coordination=proj["coordination"],
-                successCost=proj["successCost"],
-                target=proj["target"],
-                over=proj["over"],
-                next="使用宿主授权工具在开发副本实现并 pm_commit，收到 needs_validation 时按目标验收。"
+                budgetLive=s.get("budgetLive"),
+                next="用 taskflow_delivery(park=true) 统一等候交付或验收，无需提交空文件。"
+                if not pm_node["files"]
+                else "使用宿主授权工具在开发副本实现并 pm_commit，收到 needs_validation 时按目标验收。"
                 if s["plan"].get("preflight")
-                else "立即 pm_commit(brief=true)，自主决定直接 files 或 route。原样文件用 unchanged=true。建议 "
-                + hint
-                + "。默认等待至验收或需要干预，无需轮询。",
+                else "按分工提交经理文件并等待统一验收。",
             )
         return judgment.attach(folder(rid), started)
     require(
@@ -391,16 +383,15 @@ def start_planned(key, state, manager):
     )
     pm.can_revise(state, proposal["plan"])
     if workload.coordinated(proposal["plan"]):
-        require(
-            not contribution.slot(folder(key), state, 0).exists(),
-            "项目经理已提交本版，不能换版",
-        )
+        require(not contribution.pending_revision(folder(key)), "已有待处理计划变更")
+        contribution.revision_guard(folder(key), state)
         economy.preflight(
             proposal["plan"],
             pricing.load(pricing.DEFAULT),
             storage() / "runs",
             state["estimate"]["primary"],
             facts=state.get("projectFacts"),
+            native=state["estimate"].get("dsh"),
         )
     manager["proposal"] = None
     manager["seq"] += 1
@@ -551,7 +542,9 @@ def manager_recover(args):
     require(storage().is_dir(), "当前会话尚无运行")
     with lock(storage() / "write.lock"):
         require(rid and current() == rid, "运行已变化")
-        result = recovery.submit(folder(rid), get(rid), args)
+        state = get(rid)
+        economy.refresh_budget(state, folder(rid))
+        result = recovery.submit(folder(rid), state, args)
     if result is not None:
         return judgment.attach(folder(rid), result)
     return delivery(rid, park=args.get("park", True))
@@ -594,10 +587,14 @@ def candidate(path, s, t, rev):
     economy.ledger(s, pm)
     return dict(
         candidate=info,
-        preflight=s["plan"].get("preflight"),
+        preflight=workload.preflight(s["plan"]),
         progress=dict(
             elapsedSeconds=max(0, now() - s.get("dispatched", s["started"])) / 1000,
-            targetCredits=estimate.get("target"),
+            **(
+                {"targetCredits": s["plan"]["targetCredits"]}
+                if "targetCredits" in s["plan"]
+                else {}
+            ),
             charges=s.get("unified", s.get("charges")),
             mainSessionMeasured=bool(pm and pm.get("credits") is not None),
         ),
@@ -608,7 +605,10 @@ def candidate(path, s, t, rev):
 
 
 def delivery(rid, seconds=0, *, park=False, deadline=None):
-    receipt = _delivery(rid, seconds, park=park, deadline=deadline)
+    observed = []
+    receipt = _delivery(rid, seconds, park=park, deadline=deadline, observed=observed)
+    if observed and observed[0].get("estimate"):
+        receipt["budgetLive"] = economy.refresh_budget(observed[0], folder(rid))
     judgment.attach(folder(rid), receipt)
     if receipt.get("concerns") and receipt["status"] == "needs_validation":
         receipt["validation"] = (
@@ -620,7 +620,7 @@ def delivery(rid, seconds=0, *, park=False, deadline=None):
     return receipt
 
 
-def _delivery(rid, seconds=0, *, park=False, deadline=None):
+def _delivery(rid, seconds=0, *, park=False, deadline=None, observed=None):
     """Wait only on an exact run under this thread. Never launch or approve anything."""
     require(type(seconds) is int and 0 <= seconds <= 15, "等待时间须为 0 到 15 秒")
     require(type(park) is bool, "等待模式无效")
@@ -633,6 +633,8 @@ def _delivery(rid, seconds=0, *, park=False, deadline=None):
         until = min(until, deadline)
     while True:
         s = get(rid)
+        if observed is not None:
+            observed[:] = [s]
         require(s["id"] == rid, "运行标识不匹配")
         pending = recovery.pending(path, s)
         t = s["tasks"].get(s.get("final"), {})
@@ -785,14 +787,11 @@ def request(data, *, native_auto=False):
         key = current()
         state = get(key) if key else None
         context = pm.context(pm.public(storage()), state)
-        book = pricing.load(pricing.DEFAULT)
-        context["soloCredits"] = economy.reference(
-            book, (_TURN.get() or {}).get("model") or economy.PRIMARY
-        )
         if state:
             metering.enrich(state, folder(key))
             judgment.attach(folder(key), context)
             context["current"]["budget"] = state["budget"]
+            context["budgetLive"] = economy.refresh_budget(state)
             for node, row in state["tasks"].items():
                 context["current"]["tasks"][node]["budget"] = row["budget"]
         return context
@@ -936,7 +935,6 @@ async def drive(rid):
         while not job.done():
             for cmd in sorted(path.glob("cmd-*.json")):
                 data = read(cmd)
-                cmd.unlink()
                 try:
                     require(
                         data.get("generation", 0) == run.state.get("generation", 0),
@@ -955,9 +953,11 @@ async def drive(rid):
                         run.revise(data["proposal"])
                     else:
                         run.control(data["op"], data["node"])
-                except ValueError as exc:
+                except (ValueError, OSError) as exc:
                     run.state["warning"] = str(exc)
                     run.log("warning", error=str(exc))
+                finally:
+                    cmd.unlink(missing_ok=True)
             await asyncio.wait([job], timeout=0.22)
         await job
 
@@ -983,6 +983,14 @@ def desktop(data):
 
 if __name__ == "__main__":
     if len(sys.argv) in (3, 4) and sys.argv[1] in ("--pm", "--drive"):
+        tid = os.environ.pop("TASKFLOW_METER_THREAD", "")
+        if (
+            sys.argv[1] == "--drive"
+            and len(sys.argv) == 4
+            and tid
+            and digest(tid.lower())[:32] == sys.argv[3]
+        ):
+            survey.THREAD.set(tid)
         with scoped(sys.argv[3] if len(sys.argv) == 4 else ""):
             asyncio.run((run_pm if sys.argv[1] == "--pm" else drive)(sys.argv[2]))
     else:

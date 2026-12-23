@@ -132,13 +132,13 @@ PLAN["properties"]["minTests"] = {
 PLAN["properties"]["budgetReason"] = dict(
     type="string",
     maxLength=160,
-    description="预算预检提示风险后仍需原分工时，项目经理说明为何必须承担这项风险。不能修改预算。",
+    description="兼容旧版计划的说明字段，不能绕过指定预算。",
 )
 PLAN["properties"]["targetCredits"] = {
     "type": "number",
     "exclusiveMinimum": 0,
     "maximum": 1000000,
-    "description": "含经理的参考积分，默认单人参考价，不能保证实扣。",
+    "description": "仅用户明确指定时填写，以已上报用量为准。未指定不设目标。",
 }
 PLAN["properties"]["reuse"] = {
     "type": "boolean",
@@ -258,7 +258,7 @@ def can_revise(s, plan):
                 "requirements",
             )
         ),
-        "不能变更运行中的计价策略",
+        "不能变更运行中的预算、公共要求、基线或验收策略",
     )
     old_pm = next((n for n in s["plan"]["nodes"] if n.get("mode") == "pm"), None)
     new_pm = next((n for n in plan["nodes"] if n.get("mode") == "pm"), None)
@@ -284,11 +284,16 @@ def can_revise(s, plan):
             plan.get("change", "").startswith(s["plan"]["change"]),
             "不可丢弃已接收的变更",
         )
-    if any(n.get("mode") == "pm" for n in s["plan"]["nodes"]):
+    if old_pm and s["tasks"][s["final"]].get("attempt"):
+        from revision import affected
+
+        require(plan["limit"] <= s["plan"]["limit"], "集成后不能提高并发上限")
         require(
-            not s["tasks"][s["final"]].get("attempt"),
-            "项目经理已进入集成，不能替换计划",
+            not plan.get("reuse") or plan.get("reuse") == s["plan"].get("reuse"),
+            "运行中不可新增跨运行复用",
         )
+        affected(s, plan)
+        return True
     nodes = {n["id"]: n for n in plan["nodes"]}
     for old in s["plan"]["nodes"]:
         k = old["id"]

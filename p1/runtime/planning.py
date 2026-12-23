@@ -11,25 +11,19 @@ EFFORT = dict(low=1, medium=1.18, high=1.45, xhigh=1.75, max=2, ultra=2.5)
 
 
 def predict(files, model, effort, mode, book, records):
-    from economy import estimate
-
     p = experience.profile(records, files, model, effort, mode)
     units = sum(map(workload.weight, files))
     factor = EFFORT.get(effort, 1)
     if mode == "pm":
-        usage = (13444, 104920, units + 1100)
         seconds = 8 + units / 57
     elif mode == "source":
-        usage = (14000, 0, round((units + 160) * factor))
-        seconds = 8 + usage[-1] / 39
+        seconds = 8 + round((units + 160) * factor) / 39
     else:
-        usage = (17570, 61165, round((units + 300) * factor))
-        seconds = 24 + usage[-1] / 36
+        seconds = 24 + round((units + 300) * factor) / 36
     return dict(
         seconds=round(p["seconds"] or seconds, 1),
         samples=p["count"],
         passed=p["passed"],
-        credits=estimate(p["tokens"] or usage, pricing.rate(model, book)),
         measured=bool(p["tokens"]),
     )
 
@@ -56,24 +50,6 @@ def partitions(ranked, workers):
             )
             groups[i].append(f)
         yield groups
-
-
-def success_cost(total, roles):
-    """Stress estimate for reaching first clean integration, never an external pass rate.
-    Use the weakest observed role rather than multiplying correlated run-level outcomes.
-    Shrink a small sample with two clean observations. Unknown remains unpriced.
-    """
-    observed = [r for r in roles if r.get("samples", 0)]
-    if not observed:
-        return dict(credits=None, samples=0, extra=0)
-    risk = max(observed, key=lambda r: (r["samples"] - r["passed"]) / (r["passed"] + 2))
-    extra = total * (risk["samples"] - risk["passed"]) / (risk["passed"] + 2)
-    return dict(
-        credits=round(total + extra, 4),
-        extra=round(extra, 4),
-        samples=risk["samples"],
-        passed=risk["passed"],
-    )
 
 
 def compare(files, models, book, primary, records):
@@ -114,7 +90,6 @@ def compare(files, models, book, primary, records):
             effort=e,
             delivery=mode,
             seconds=prediction["seconds"],
-            credits=round(prediction["credits"], 3),
             samples=prediction["samples"],
             passed=prediction["passed"],
         )
@@ -122,9 +97,10 @@ def compare(files, models, book, primary, records):
     result = []
     for goal, option, workers, mode in [
         ("均衡", tried, 1, "source"),
-        ("低价", cheapest, 1, "source"),
+        ("较低费率", cheapest, 1, "source"),
         ("缩短最长分支", tried, 2, "source"),
         ("独立自测", tried, 1, "workspace"),
+        ("并行自测", tried, 2, "workspace"),
     ]:
         if len(files) <= workers:
             continue
@@ -135,16 +111,13 @@ def compare(files, models, book, primary, records):
                 part(tuple(g), m, e, mode) for g in groups[1:]
             ]
             peak = max(x["seconds"] for x in roles)
-            credits = round(sum(x["credits"] for x in roles), 3)
             gap = round(peak - min(x["seconds"] for x in roles), 1)
             candidates.append(
                 dict(
                     goal=goal,
-                    credits=credits,
                     peak=peak,
                     gap=gap,
                     roles=roles,
-                    successCost=success_cost(credits, roles),
                 )
             )
 
@@ -153,14 +126,10 @@ def compare(files, models, book, primary, records):
                 5 if not x["samples"] else 12 * (1 - x["passed"] / x["samples"])
                 for x in c["roles"]
             )
-            adjusted = c["credits"] + c["successCost"]["extra"]
-            if goal == "独立自测":
-                return c["peak"] + adjusted * 5 + risk * 2
-            if goal == "低价":
-                return adjusted + c["peak"] * 0.014
-            if goal == "缩短最长分支":
-                return c["peak"]
-            return c["peak"] + c["gap"] * 0.25 + adjusted * 5 + risk
+            return (
+                0 if all(x["passed"] for x in c["roles"]) else 1,
+                c["peak"] + c["gap"] * 0.15 + risk,
+            )
 
         chosen = min(candidates, key=score)
         if not any(x["roles"] == chosen["roles"] for x in result):
@@ -252,11 +221,10 @@ def dispatch(state, now):
 
 def overhead(roles, records, book, primary, edges=0):
     """Advisory estimate. Smooth sparse observations, never change the PM's choice."""
-    from economy import estimate
 
     count = len(roles) - 1
     if count < 1:
-        return dict(seconds=0, credits=0, samples=0, repair=0)
+        return dict(seconds=0, samples=0, repair=0)
     seen = [
         r
         for r in records
@@ -270,18 +238,8 @@ def overhead(roles, records, book, primary, edges=0):
     n = len(seen)
     repair = (2 * prior + sum(min(180, r["repairSeconds"]) for r in seen)) / (2 + n)
     testing = (2 * 6 + sum(min(60, r["integrationSeconds"]) for r in seen)) / (2 + n)
-    # PM revisits the cached brief, reads diagnostics, and emits scoped edits.
-    credits = estimate(
-        (
-            round(220 * count + 30 * repair),
-            round(6800 + 260 * repair),
-            round(80 * count + 14 * repair),
-        ),
-        pricing.rate(primary, book),
-    )
     return dict(
         seconds=round(6 + count * 3 + testing + repair + 4 * edges, 1),
-        credits=credits,
         samples=n,
         repair=round(repair, 1),
     )
