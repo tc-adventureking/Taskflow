@@ -1,7 +1,7 @@
 {
   "name": "taskflow",
-  "version": "0.21.0-beta.2",
-  "description": "Plan multi-agent coding tasks with file ownership, dependencies and acceptance checks. Run the task graph with the Windows desktop runtime.",
+  "version": "1.0.0-rc.27",
+  "description": "Task graphs with approvals, dependency scheduling, review and delivery for Windows x64. Requires Python 3.13+ and TASKFLOW_WORKSPACE.",
   "author": {
     "name": "tc-adventureking",
     "url": "https://github.com/tc-adventureking/Taskflow"
@@ -11,7 +11,7 @@
   "interface": {
     "displayName": "TaskFlow 任务拓扑",
     "shortDescription": "多 Agent 团队协作 · Plan parallel coding tasks",
-    "longDescription": "在对话中规划团队分工、依赖与验收。Windows 完整版可调度任务并查看交付。Plan team handoffs in chat. Install the Windows runtime for execution and the sidebar.",
+    "longDescription": "在当前会话规划分工、批准执行并核验交付。Windows x64 需要 Python 3.13+ 和 TASKFLOW_WORKSPACE。Plan, approve and review work in a bound workspace.",
     "developerName": "tc-adventureking",
     "category": "Developer Tools",
     "capabilities": [

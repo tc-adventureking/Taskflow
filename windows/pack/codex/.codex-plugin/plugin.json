@@ -1,0 +1,1 @@
+{"name":"taskflow-rewrite","version":"1.0.0-rc.27","description":"工作分解、节点执行与交付审查","skills":"./skills/","mcpServers":"./.mcp.json","interface":{"displayName":"Taskflow · 新版任务拓扑","shortDescription":"在当前会话比较计划并检查交付","category":"Developer Tools"}}

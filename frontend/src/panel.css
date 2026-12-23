@@ -1,0 +1,12 @@
+@import './manager.css';
+.scroll pre,.confirm pre,.budget-box pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:40vh;overflow:auto}
+.scroll details {margin-block:10px}
+.scroll summary {cursor:pointer;font-weight:600}
+.scroll textarea {width:100%;border:1px solid var(--rule);border-radius:8px;padding:9px;resize:vertical}
+.scroll article {padding:9px 0;border-bottom:1px solid var(--rule);white-space:pre-wrap;overflow-wrap:anywhere}
+.confirm {max-height:90vh;overflow:auto}
+.confirm strong,.notice,.scroll {overflow-wrap:anywhere}
+.budget-box {max-width:95vw}
+button.link {padding:4px 8px;margin:2px}
+@media(max-width:500px){.actions{flex-wrap:wrap}.heading .actions{max-width:100%}header select{min-width:60px}}
+

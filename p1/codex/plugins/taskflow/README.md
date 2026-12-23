@@ -1,9 +1,7 @@
-# TaskFlow · 任务拓扑
+# TaskFlow for Codex
 
-Use this skill to plan a team workflow in the language of the current chat.
+Windows 11 x64 · Python 3.13+ · [Setup and workspace binding](https://github.com/tc-adventureking/Taskflow/blob/v1.0.0-rc.27/README.en.md#codex)
 
-> Use TaskFlow to plan a duplicate-order fix. Split the implementation and tests, assign one owner per file and define the final check. Plan only.
+Before launching Codex, set TASKFLOW_WORKSPACE to the absolute path of the project you intend to authorize. Requests need a host thread ID. Without an execution context, use the skill for planning only.
 
-The standalone skill returns a dependency plan and test criteria. Its source `.mcp.json` registers no servers. The [Windows setup](https://github.com/tc-adventureking/Taskflow/blob/main/README.en.md) generates an installation-specific configuration for local execution and the sidebar. Keep only one copy of the plugin enabled.
-
-单独安装技能时可以生成团队分工计划。运行任务和查看侧栏需要[完整安装包](https://github.com/tc-adventureking/Taskflow#手动安装)。不要同时启用两份插件。
+启动 Codex 前把 TASKFLOW_WORKSPACE 设为授权项目的绝对路径。请先确认计划和写入范围，再批准执行。
