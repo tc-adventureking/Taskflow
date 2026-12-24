@@ -1,6 +1,9 @@
 # Project Status
 
 ## 当前阶段
+TaskFlow 1.0.0-rc.28 候选源码包含双端主题、侧栏布局、头像及已知用量显示修复，实际发布与桌面验收需分别核验。
+
+## 上一版记录
 TaskFlow 1.0.0-rc.27 已在 GitHub 和 npm 预发布，支持 Windows x64 的 DSH 与 Codex 安装。
 
 ## 已完成
