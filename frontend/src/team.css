@@ -205,7 +205,8 @@ aside .tabs button {
     flex-wrap: wrap;
   }
 }
-@media (prefers-color-scheme: dark) {
+/* DSH adapter: the embedded panel follows DSH's light workspace palette. */
+@media (prefers-color-scheme: dark) and (max-width: 0px) {
   body {
     color-scheme: dark;
     background: #101620;
@@ -378,7 +379,7 @@ aside .tabs button {
 .board .gedit-playground-container.editor {
   z-index: 1;
 }
-@media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: dark) and (max-width: 0px) {
   header .native-pm[aria-pressed='false'],
   .status.waiting,
   .status.held {
@@ -392,7 +393,7 @@ aside .tabs button {
   }
 }
 
-@media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: dark) and (max-width: 0px) {
   .session-stream,
   .current-summary,
   .budget-box,
@@ -430,7 +431,7 @@ aside .tabs button {
   }
 }
 
-@media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: dark) and (max-width: 0px) {
   .scroll .dep {
     background: var(--inset);
     color: #e1e9f5;
@@ -501,4 +502,4 @@ aside .tabs select:not(:has(option:disabled:checked)) {
   .node-overlay .journal-controls { padding: 3px 8px }
 }
 .node-alert { color: #be4242; padding: 6px 12px; max-height: 18vh; overflow:auto; overflow-wrap:anywhere }
-@media (prefers-color-scheme: dark) { .node-alert { color:#ffaaaa } }
+@media (prefers-color-scheme: dark) and (max-width: 0px) { .node-alert { color:#ffaaaa } }
