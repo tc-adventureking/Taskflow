@@ -22,6 +22,7 @@ import {
   Plus,
   Minus,
   Maximize2,
+  SunMoon,
   LayoutGrid,
   Undo2,
   FileText,
@@ -38,15 +39,16 @@ import {
   Box,
 } from 'lucide-react'
 import { MessageCircle, ShieldCheck, CornerDownRight } from 'lucide-react'
-import { host, call, init, present, titles, checkpoint, cmd, json, clock, type Row, type Run, type Plan, type Task, type State, type View } from './bridge'
+import { host, call, init, present, titles, checkpoint, cmd, json, clock, watchHostContext, type HostContext, type Row, type Run, type Plan, type Task, type State, type View } from './bridge'
 import { Inspection } from './inspection'
 import './style.css'
 import { NodeCost, countTokens } from './budget'
 import { SessionLine, SessionView } from './session'
-import { Avatar, Roster, identity, labels, modelOf, progress, role } from './team'
+import { NodeAvatar, Roster, executionLabel, identity, progress, role, taskTitle } from './team'
 import './team.css'
 import './panel.css'
-import { levels, arrange, paths as traceEdges } from './topology'
+import { UsageDialog, usageSummary } from './usage'
+import { levels, arrange, restoreLayout, paths as traceEdges } from './topology'
 function saveFile(name: string, text: string) {
   const u = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
   const a = document.createElement('a')
@@ -73,20 +75,12 @@ function Card({ node }: WorkflowNodeProps) {
   const { ns, rows, pick, selected, run, edit } = useContext(ui)
   const n = ns.find((t) => t.id === node.id)
   if (!n) return null
-  const model = modelOf(n, run)
   const t = rows[n.id],
     cost = !edit && t?.budget?.tokens != null ? t.budget : null,
     state = t?.status || 'draft',
     done = n.needs.filter((d) => rows[d]?.status === 'done').length
-  const modelLabel = model
-    ? (!t?.attempt && n.mode !== 'pm' ? '计划 · ' : '') + model.split(':').at(-1)
-    : n.mode === 'pm'
-      ? '当前会话'
-      : n.mode === 'merge'
-        ? '合并'
-        : t?.local ? '本地执行' : '型号未知'
   function detail() {
-    if (n?.mode === 'pm') return '当前主会话'
+    if (n?.mode === 'pm') return ''
     if (edit) return '新节点'
     if (t?.reused) return '复用交付'
     if (t?.local) return '本地执行'
@@ -118,20 +112,19 @@ function Card({ node }: WorkflowNodeProps) {
         onClick={() => pick(n.id)}
       >
         <div className="ct">
-          <Avatar model={model} />
-          <span className="member-name" title={identity(n, run)}>
-            <b>{role(n)}</b>
-            <small>{modelLabel}</small>
+          <NodeAvatar node={n} run={run} />
+          <span className="member-name" title={taskTitle(n)+' · '+n.id}>
+            <b>{taskTitle(n)}</b>
+            <small>{role(n)} · {executionLabel(n,run)}</small>
           </span>
-          <em>{n.id}</em>
           <i>
             <Icon size={15} />
           </i>
         </div>
-        <strong title={n.title}>{n.title || '未命名'}</strong>
+        <span className="node-identity" title={identity(n,run)}>{identity(n,run)}</span>
         <div className="cb">
           <b>{edit ? (n.needs.length ? n.needs.length + ' 个前置' : '可先执行') : progress(n, rows)}</b>
-          <span>{detail()}</span>
+          {detail()&&<span>{detail()}</span>}
         </div>
         {cost &&
           (n.mode === 'pm' ? (
@@ -243,10 +236,10 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
     requestAnimationFrame(()=>{if(ctx.current===c)c.document.fitView(false)})
   }
   const props = useMemo<FreeLayoutProps>(() => {
-    const initial=autoPositions()
+    const initial=restoreLayout(ns,vertical,id=>Boolean(rows[id]?.budget),view?.xy,view?.canvas?.vertical)
     const nodes=ns.map(n=>({
       id:n.id,type:'task',data:{},
-      meta:{position:view?.xy?.[n.id]?{x:view.xy[n.id][0],y:view.xy[n.id][1]}:initial.get(n.id)!}
+      meta:{position:initial.positions.get(n.id)!}
     }))
     return {
       readonly: true,
@@ -270,8 +263,26 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
         ctx.current = c
         requestAnimationFrame(() => {
           if (ctx.current!==c) return
-          if (view) void c.playground.config.scroll({scrollX:view.x,scrollY:view.y,zoom:view.z},false)
-          else c.document.fitView(false)
+          const panel=root.current
+          if (!panel || !view || !initial.sameDirection ||
+              (view.canvas && (Math.abs(view.canvas.width-panel.clientWidth)>=2 ||
+                               Math.abs(view.canvas.height-panel.clientHeight)>=2))) {
+            void c.document.fitView(false)
+            return
+          }
+          void c.playground.config.scroll({scrollX:view.x,scrollY:view.y,zoom:view.z},false).then(()=>{
+            if(view.canvas)return
+            // Legacy on-disk views have no size. Restore the camera only when
+            // it still shows the graph; otherwise use the current canvas size.
+            requestAnimationFrame(()=>{
+              if(ctx.current!==c||!panel.clientWidth||!panel.clientHeight)return
+              const box=panel.getBoundingClientRect()
+              if([...panel.querySelectorAll('[data-node]')].some(el=>{
+                const r=el.getBoundingClientRect()
+                return r.left<box.left-2||r.right>box.right+2||r.top<box.top-2||r.bottom>box.bottom+2
+              }))void c.document.fitView(false)
+            })
+          })
         })
       },
     }
@@ -287,7 +298,11 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
         const p = n.meta!.position!
         return [n.id,[p.x,p.y]]
       }))
-      persist({x:config.scrollData.scrollX,y:config.scrollData.scrollY,z:config.zoom,xy})
+      if (!board.clientWidth || !board.clientHeight || board.closest('.node-overlay')) return
+      persist({
+        x:config.scrollData.scrollX,y:config.scrollData.scrollY,z:config.zoom,xy,
+        canvas:{vertical,width:board.clientWidth,height:board.clientHeight},
+      })
     }
     const later=()=>{clearTimeout(timer);timer=window.setTimeout(capture,65)}
     const events=['wheel','pointerup','pointercancel','click','keydown']
@@ -361,7 +376,7 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
     return () => ro.disconnect()
   }, [])
   return (
-    <div ref={root} className="board" tabIndex={0} aria-label="任务拓扑，拖动空白处平移，滚轮缩放，上下方向键移动">
+    <div ref={root} className="board" data-layout={vertical?"vertical":"horizontal"} tabIndex={0} aria-label="任务拓扑，拖动空白处平移，滚轮缩放，上下方向键移动">
       <FreeLayoutEditorProvider {...props}>
         <EditorRenderer className="editor" />
       </FreeLayoutEditorProvider>
@@ -478,6 +493,17 @@ const blank=(id:string):Task=>({id,title:'',task:'',needs:[],who:'manager'})
 function App(){
  const [rows,list]=useState<Entry[]>([]),[data,display]=useState<{s:State,w:Writer}|null>(null)
  const [error,warn]=useState(''),[ready,setReady]=useState(false),[session,watch]=useState(false)
+ const [hostContext,setHostContext]=useState<HostContext>({})
+ const [appearance,setAppearance]=useState<'auto'|'light'|'dark'>('auto')
+ const themeLabel={auto:'跟随宿主',light:'浅色',dark:'深色'}
+ React.useLayoutEffect(()=>{
+   const media=matchMedia('(prefers-color-scheme: dark)')
+   const sync=()=>{document.documentElement.dataset.taskflowTheme=appearance==='auto'?
+     hostContext.theme||(media.matches?'dark':'light'):appearance}
+   sync()
+   media.addEventListener('change',sync)
+   return ()=>media.removeEventListener('change',sync)
+ },[appearance,hostContext.theme])
  const ref=useRef(data),selected=useRef(''),serial=useRef(0),reading=useRef(false)
  const [fresh,create]=useState(false),[loading,load]=useState(false)
  async function refresh(id?:string,reset=false){
@@ -513,13 +539,14 @@ function App(){
  }
  useEffect(()=>{
    let timer=0
+   const unwatch=watchHostContext(setHostContext)
    init().then(()=>{void refresh();timer=window.setInterval(()=>void refresh(),2400)}).catch(e=>warn(e.message))
    const flush=()=>queueMicrotask(()=>void ref.current?.w.flush())
    addEventListener('pagehide',flush)
-   return ()=>{clearInterval(timer);removeEventListener('pagehide',flush)}
+   return ()=>{unwatch();clearInterval(timer);removeEventListener('pagehide',flush)}
  },[])
  const s=data?.s,m=s?.meter.reported
- const active=s?{state:s.phase==='running'?'active':'idle',model:host+' · Taskflow',turns:s.v,tools:s.attempts.length,
+ const active=s?{state:s.phase==='running'?'active':'idle',model:hostContext.sessionModel?'主会话最近使用 · '+hostContext.sessionModel:host+' · Taskflow',turns:s.v,tools:s.attempts.length,
     tokens:m.input!=null&&m.output!=null?m.input+m.output:undefined,question:String(s.plan.name||s.id),
     events:[...s.events.map(e=>({kind:'tool',body:[e.event,e.node,e.phase,e.error].filter(Boolean).join(' · '),at:new Date(e.at*1000).toISOString()})),
     ...s.mail.map(e=>({kind:'user',body:e.sender+' → '+e.to+'  '+e.text,at:new Date(e.at*1000).toISOString()}))].sort((a,b)=>a.at.localeCompare(b.at))}:undefined
@@ -529,6 +556,8 @@ function App(){
  <header><span className="mark"><Workflow/></span><b>任务拓扑</b><small>{host}</small>
  <button className="native-pm" aria-pressed={session} onClick={()=>watch(!session)}><MessageCircle size={14}/>当前会话</button>
  <div className="grow"/>
+ <button type="button" className="appearance" title={'主题：'+themeLabel[appearance]+'；点击切换'} aria-label={'主题：'+themeLabel[appearance]+'；点击切换'}
+   onClick={()=>setAppearance(appearance==='auto'?'light':appearance==='light'?'dark':'auto')}><SunMoon size={14}/></button>
  <button title="刷新" onClick={()=>{warn('');void refresh(selected.current)}}><RefreshCw/></button>
  <select aria-label="选择运行或草稿" disabled={loading} value={fresh?'new':s?.id||''} onChange={e=>{
     const id=e.target.value;watch(false);warn('');create(id==='new')
@@ -541,11 +570,11 @@ function App(){
  session||!work?<SessionView data={active} hasOffer={s?.phase==='approval'} hasRun={!!work} issue={error} openGraph={()=>watch(false)}/>:
  <>
  {active&&!fresh&&<SessionLine data={active} open={()=>watch(true)}/>}
- <Board key={work.s.id+':'+work.s.v+':'+(work.w?.generation??'draft')} {...work} loading={loading} error={error} warn={warn} refresh={(id?:string)=>{if(id!==undefined)create(false);void refresh(id??selected.current)}} cancel={()=>create(false)}/>
+ <Board nativeUsage={hostContext.nativeUsage} sessionModel={hostContext.sessionModel} key={work.s.id+':'+work.s.v+':'+(work.w?.generation??'draft')} {...work} loading={loading} error={error} warn={warn} refresh={(id?:string)=>{if(id!==undefined)create(false);void refresh(id??selected.current)}} cancel={()=>create(false)}/>
  </>}
  </>
 }
-function Board({s,w,error,warn,refresh,cancel,loading}:{s:State,w:Writer|null,error:string,warn:(e:string)=>void,refresh:(id?:string)=>void,cancel:()=>void,loading:boolean}){
+function Board({s,w,error,warn,refresh,cancel,loading,sessionModel,nativeUsage}:{sessionModel?:string,nativeUsage?:HostContext['nativeUsage'],s:State,w:Writer|null,error:string,warn:(e:string)=>void,refresh:(id?:string)=>void,cancel:()=>void,loading:boolean}){
  const start=w?.current
  const [selected,pick]=useState(start?.selected||s.plan.nodes[0].id),[detail,inspect]=useState(start?.detail||false)
  const [tab,show]=useState(start?.tab||'任务'),[all,whole]=useState(start?.all||false)
@@ -554,7 +583,7 @@ function Board({s,w,error,warn,refresh,cancel,loading}:{s:State,w:Writer|null,er
  const [dialog,ask]=useState<{op:string,label:string,args:any,phase:string}|null>(null)
  const [expanded,expand]=useState(start?.expanded||[false,false,false,false])
  const scroll=useRef<HTMLDivElement>(null),back=useRef<HTMLButtonElement>(null),budget=useRef<HTMLDialogElement>(null)
- const run=present(s,draft||s.plan,!!draft),p=run.plan,ns=p.nodes,rows=run.tasks,phase=s.phase
+ const run=present(s,draft||s.plan,!!draft,sessionModel),p=run.plan,ns=p.nodes,rows=run.tasks,phase=s.phase
  const n=ns.find(x=>x.id===selected)||ns[0],t=rows[n.id],preview=phase==='approval',final=ends(ns).at(-1)?.id||n.id
  const attempts=s.attempts.filter(a=>a.node===n.id)
  const persist=useMemo(()=> (v:Partial<View>)=>w?.update(v),[w])
@@ -596,7 +625,6 @@ function Board({s,w,error,warn,refresh,cancel,loading}:{s:State,w:Writer|null,er
  }
  const signature=JSON.stringify([!!draft,vert,ns.map(x=>[x.id,x.needs])])
  const msg=error||s.error||s.decision.block||(s.draining?.length?'旧进程退出前仍占用工位':s.decision.overrideEvidence?.accepted===false?'覆盖依据未通过，沿用自主选择':'')
- const m=s.meter.reported
  const info=(index:number,title:string,value:any)=><details open={expanded[index]} onToggle={e=>{
    const on=e.currentTarget.open;if(expanded[index]===on)return
    const next=expanded.map((x,i)=>i===index?on:x);expand(next);persist({expanded:next})
@@ -608,10 +636,8 @@ function Board({s,w,error,warn,refresh,cancel,loading}:{s:State,w:Writer|null,er
  {!draft&&<span>{s.progress.join(' / ')} 已通过 · v{s.v}</span>}
  <span>并发上限 {p.limit??4}</span>
  {preview&&!draft&&<span className="delta">{s.v===1?'产品经理提案':'变更预览'} · {ns.length} 个任务</span>}</div>
- {!draft&&<button className="budget-total" onClick={()=>budget.current?.showModal()}>已知小计 · {m.input!=null&&m.output!=null?countTokens(m.input+m.output):'未上报'} Tokens · {m.credits??'未知'} 积分</button>}
- <dialog ref={budget} className="budget-box" aria-label="用量与预算"><div className="budget-head"><strong>经理与节点 · 已知小计</strong><button onClick={()=>budget.current?.close()}>关闭</button></div>
- <p>积分上限 {p.budget??'未指定'} · {String(p.budgetReason||'未上报的用量未知，缓存计入输入')}</p>
- <pre>{json(s.meter)}</pre><pre>{json(s.decision)}</pre></dialog></div>
+ {!draft&&<button className="budget-total" onClick={()=>budget.current?.showModal()}>{usageSummary(host,nativeUsage,s.meter)}</button>}
+ <UsageDialog dialog={budget} source={host} nativeUsage={nativeUsage} sessionModel={sessionModel} meter={s.meter} plan={p} decision={s.decision}/></div>
  <div className="actions">
  {draft?<><button onClick={()=>{if(!w)cancel();else{edit(null);pick(s.plan.nodes[0].id);inspect(false)}}}>取消</button>
  <button disabled={ns.length>=24} onClick={add}><Plus/>添加任务</button>
@@ -642,7 +668,7 @@ function Board({s,w,error,warn,refresh,cancel,loading}:{s:State,w:Writer|null,er
  <aside aria-label={draft?'编辑任务':'节点详情'} onKeyDown={e=>{if(e.key==='Escape'&&!draft&&!dialog&&!(e.target as Element).closest('input,textarea,select'))close()}}>
  {!draft&&<div className="node-nav"><button ref={back} title="关闭详情" onClick={close}><ArrowLeft/>返回拓扑</button>
  <span className={'status '+t.status}>{preview?'待确认':progress(n,rows)}</span></div>}
- <div className="head"><Avatar size={48} model={modelOf(n,run)}/><div className="node-title"><small>{n.id} · {role(n)}</small><strong>{n.title}</strong><small>{identity(n,run)}</small></div></div>
+ <div className="head"><NodeAvatar size={48} node={n} run={run}/><div className="node-title"><small title={n.id}>{n.id} · {role(n)}</small><strong title={taskTitle(n)}>{taskTitle(n)}</strong><small>{identity(n,run)}</small></div></div>
  {draft?<Editor p={draft} k={n.id} change={edit} select={choose} notify={warn}/>:<>
  <div className="tabs">{['任务','交流','产物'].map(x=><button key={x} aria-pressed={tab===x} onClick={()=>choose(n.id,x)}>{x}</button>)}
  <select aria-label="更多节点信息" value={['任务','交流','产物'].includes(tab)?'':tab} onChange={e=>choose(n.id,e.target.value)}>

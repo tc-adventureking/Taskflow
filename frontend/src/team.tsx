@@ -1,4 +1,4 @@
-import { Bot, ChevronDown } from 'lucide-react'
+import { Bot, ChevronDown, Monitor, UserRound } from 'lucide-react'
 import type { Run, Task, Row } from './bridge'
 
 import dragon from './avatars/dragon.png?inline'
@@ -21,22 +21,9 @@ export const labels: Record<string, string> = {
 }
 
 export function modelOf(n: Task, run?: Run | null) {
-  if (n.mode === 'merge') return ''
-  if (n.mode === 'pm')
-    return (
-      run?.charges?.pm?.model ||
-      run?.unified?.rows
-        .slice()
-        .reverse()
-        .find((x) => x.role === '经理' && x.model)?.model ||
-      ''
-    )
-  const t = run?.tasks[n.id]
-  const r = run?.unified?.rows
-    .slice()
-    .reverse()
-    .find((x) => x.role === n.id + ' · ' + t?.attempt)
-  return r?.reported || r?.model || t?.model || n.model || ''
+  if (n.mode === 'merge' || n.mode === 'local' || run?.tasks[n.id]?.local) return ''
+  if (n.mode === 'pm') return run?.sessionModel || ''
+  return run?.tasks[n.id]?.model || n.model || ''
 }
 function family(model: string) {
   const name = model.toLowerCase().split(/[:/]/).at(-1) || ''
@@ -44,22 +31,30 @@ function family(model: string) {
   if (/^deepseek(?:$|[-._0-9])/.test(name)) return 'deepseek'
   return 'neutral'
 }
-export function Avatar({ model, size = 32 }: { model: string; size?: number }) {
+function Avatar({ model, lane, label, size = 32 }: { model: string; lane: 'host'|'local'|'worker'; label: string; size?: number }) {
   const kind = family(model)
+  const Neutral = lane==='host'?UserRound:lane==='local'?Monitor:Bot
   return (
     <span
       className="face"
-      title={model || '未指定模型'}
+      title={label}
+      data-lane={lane}
       data-family={kind}
       style={{ width: size, height: size }}
     >
       {kind === 'neutral' ? (
-        <Bot size={size * 0.62} />
+        <Neutral size={size * 0.62} aria-hidden />
       ) : (
-        <img src={kind === 'gpt' ? dragon : whale} alt={kind === 'gpt' ? '龙娘' : '鲸娘'} draggable={false} />
+        <img src={kind === 'gpt' ? dragon : whale} alt="" draggable={false} />
       )}
     </span>
   )
+}
+function laneOf(n: Task, run?: Run | null) {
+  return n.mode==='pm'?'host':n.mode==='merge'||n.mode==='local'||run?.tasks[n.id]?.local?'local':'worker'
+}
+export function NodeAvatar({ node, run, size }: {node:Task;run?:Run|null;size?:number}) {
+  return <Avatar model={modelOf(node, run)} label={identity(node, run)} lane={laneOf(node, run)} size={size}/>
 }
 export function role(n: Task) {
   return (
@@ -70,12 +65,16 @@ export function role(n: Task) {
 export function identity(n: Task, run?: Run | null) {
   const t = run?.tasks[n.id],
     m = modelOf(n, run)
-  if (n.mode === 'merge') return '无模型调用'
-  if (n.mode === 'pm') return m || '原生主会话'
-  return m
-    ? (!t?.attempt ? '计划 · ' : '') + m + (t?.effort || n.effort ? ' · ' + (t?.effort || n.effort) : '')
-    : t?.local ? '本地执行' : '型号未知'
+  if (laneOf(n,run)==='host') return m ? '主会话最近使用 · '+m : '当前主会话 · 模型未上报'
+  if (laneOf(n,run)==='local') return '本地执行 · 无独立模型'
+  const effort=t?.model?t.effort:n.effort
+  return m ? (t?.model?'节点路由 · ':'计划模型 · ')+m+(effort?' · '+effort:'') : '节点模型未上报'
 }
+export function executionLabel(n: Task, run?: Run | null) {
+  const lane=laneOf(n,run)
+  return lane==='host'?'主会话':lane==='local'?'本地执行':'模型节点'
+}
+export function taskTitle(n:Task){return n.title?.trim()||n.id}
 export function progress(n: Task, rows: Record<string, Row>) {
   const t = rows[n.id],
     s = t?.status || 'draft'
@@ -93,12 +92,14 @@ export function Roster({ run, pick, selected }: { run: Run; pick: (id: string) =
   const blocked = ns.filter(
     (n) => ['failed', 'blocked'].includes(rows[n.id]?.status) || rows[n.id]?.needsRecovery,
   ).length
+  // The main session is one actor even when many nodes are handled by it.
+  const faces=ns.filter((n,i)=>laneOf(n,run)!=='host'||ns.findIndex(x=>laneOf(x,run)==='host')===i)
   return (
     <details className="roster" aria-label="并行 · 任务拓扑">
       <summary>
         <span className="stack">
-          {ns.slice(0, 4).map((n) => (
-            <Avatar key={n.id} model={modelOf(n, run)} size={24} />
+          {faces.slice(0, 4).map((n) => (
+            <NodeAvatar key={n.id} node={n} run={run} size={24} />
           ))}
         </span>
         <strong>团队 · {ns.length} 节点</strong>
@@ -113,12 +114,12 @@ export function Roster({ run, pick, selected }: { run: Run; pick: (id: string) =
             key={n.id}
             aria-current={n.id === selected}
             onClick={() => pick(n.id)}
-            title={n.title + ' · ' + identity(n, run) + ' · ' + progress(n, rows)}
+            title={taskTitle(n)+' · '+n.id+' · ' + identity(n, run) + ' · ' + progress(n, rows)}
           >
-            <Avatar model={modelOf(n, run)} />
+            <NodeAvatar node={n} run={run} />
             <span>
               <strong>
-                {n.id} · {role(n)}
+                {taskTitle(n)} · {role(n)}
               </strong>
               <small>{identity(n, run)}</small>
             </span>
