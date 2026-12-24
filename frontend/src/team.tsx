@@ -1,6 +1,5 @@
 import { Bot, ChevronDown } from 'lucide-react'
 import type { Run, Task, Row } from './bridge'
-import { hostInfo } from './bridge'
 
 import dragon from './avatars/dragon.png?inline'
 import whale from './avatars/whale.png?inline'
@@ -30,7 +29,6 @@ export function modelOf(n: Task, run?: Run | null) {
         .slice()
         .reverse()
         .find((x) => x.role === '经理' && x.model)?.model ||
-      hostInfo.usage?.model ||
       ''
     )
   const t = run?.tasks[n.id]
