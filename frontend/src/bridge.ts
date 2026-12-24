@@ -2,13 +2,32 @@ import type { Budget } from './budget'
 export type Task={id:string,title:string,task:string,needs:string[],role?:string,mode?:string,model?:string,effort?:string,[k:string]:any}
 export type Plan={nodes:Task[],limit?:number,name?:string,targetCredits?:number,[k:string]:any}
 export type Row={status:string,attempt:number,budget?:Budget,[k:string]:any}
-export type Run={plan:Plan,tasks:Record<string,Row>,unified?:{rows:any[]},charges?:any}
+export type Run={plan:Plan,tasks:Record<string,Row>,sessionModel?:string}
 export type State={id:string,v:number,revision?:string,phase:string,plan:Plan,attempts:any[],usage:any[],events:any[],mail:any[],[k:string]:any}
-export type View={x:number,y:number,z:number,scroll:number,selected:string,expanded:boolean[],xy:Record<string,number[]>,tab?:string,detail?:boolean,all?:boolean}
+export type CanvasSeat={vertical:boolean,width:number,height:number}
+export type View={x:number,y:number,z:number,canvas?:CanvasSeat,scroll:number,selected:string,expanded:boolean[],xy:Record<string,number[]>,tab?:string,detail?:boolean,all?:boolean}
 export const titles:Record<string,string>={approval:'等待确认',preview:'等待交互核验',review:'待验收',running:'执行中',held:'已挂起',paused:'已暂停',repair:'需要返修',rejected:'已拒绝',stopped:'已停止',budget:'预算受限',blocked:'能力或材料不足',conflict:'集成冲突',interrupted:'写入中断',drift:'目标变化',delivered:'已交付',rolled_back:'已回滚',applying:'写入中'}
 export const json=(x:unknown)=>JSON.stringify(x,null,2)
 export const clock=(at:number)=>new Date(at*1000).toLocaleTimeString('zh-CN',{hour12:false})
 export const host=typeof document!=='undefined'&&document.querySelector('meta[name=taskflow-dsh]')?'DSH':'Codex'
+export type HostContext={theme?:'light'|'dark',sessionModel?:string}
+let context:HostContext={}
+const contextListeners=new Set<(value:HostContext)=>void>()
+export function watchHostContext(listener:(value:HostContext)=>void){
+ contextListeners.add(listener)
+ listener(context)
+ return ()=>{contextListeners.delete(listener)}
+}
+function hostContext(value:any){
+ if(!value||typeof value!=='object')return
+ const next={...context}
+ if(Object.hasOwn(value,'theme'))next.theme=value.theme==='dark'||value.theme==='light'?value.theme:undefined
+ if(host==='DSH'&&Object.hasOwn(value,'taskflowSessionModel'))
+   next.sessionModel=typeof value.taskflowSessionModel==='string'?value.taskflowSessionModel.slice(0,160).trim()||undefined:undefined
+ if(next.theme===context.theme&&next.sessionModel===context.sessionModel)return
+ context=next
+ contextListeners.forEach(listener=>listener(next))
+}
 let seq=0
 const pending=new Map<number,{resolve:(x:any)=>void,reject:(e:Error)=>void}>()
 function post(method:string,params:any) {
@@ -22,10 +41,12 @@ function post(method:string,params:any) {
 export async function init(){
  window.addEventListener('message',({source,data})=>{
    if(source!==parent||!data)return
+   if(data.method==='ui/notifications/host-context-changed')hostContext(data.params)
    const q=pending.get(data.id)
    if(q){pending.delete(data.id);if(data.error)q.reject(Error(data.error.message));else q.resolve(data.result)}
  })
- await post('ui/initialize',{appInfo:{name:'Taskflow',version:'1.0.0-rc.27'},appCapabilities:{},protocolVersion:'2026-01-26'})
+ const opened=await post('ui/initialize',{appInfo:{name:'Taskflow',version:'1.0.0-rc.27'},appCapabilities:{},protocolVersion:'2026-01-26'})
+ hostContext(opened?.hostContext)
  parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*')
 }
 export async function call(op:string,args:object={}){
@@ -34,14 +55,13 @@ export async function call(op:string,args:object={}){
  return JSON.parse(result.content[0].text)
 }
 export function cmd(s:State){return {id:s.id,v:s.v,...(s.revision?{revision:s.revision}:{})}}
-export function present(s:State,plan=s.plan,editing=false):Run{
+export function present(s:State,plan=s.plan,editing=false,sessionModel?:string):Run{
  const tasks:Record<string,Row>=Object.create(null)
  const nodes=plan.nodes.map(n=>{
     const id=n.id,needs=n.needs||[],done=Object.hasOwn(s.done,id)?s.done[id]:undefined
     const attempts=s.attempts.filter(a=>a.node===id),a=attempts.filter(a=>a.v===s.v).at(-1)
-    const owner=a?.role||s.decision.chosen?.roles[id]||n.who
     const manual=!n.provider&&!n.workspace&&!('action' in n)
-    const role=(owner==='manager'?'经理 · ':'')+({verify:'核验',research:'调研',integrate:'集成',implement:'执行'} as Record<string,string>)[n.kind||'implement']
+    const role=({verify:'核验',research:'调研',integrate:'集成',implement:'执行'} as Record<string,string>)[n.kind]||'执行'
     const status=editing?'draft':done?'done':s.held?.includes(id)?'held':s.running.includes(id)?'running':
       s.phase==='stopped'||s.phase==='rejected'?'cancelled':a?.error?'failed':
       ['paused','approval','budget','blocked','repair'].includes(s.phase)?({budget:'blocked',repair:'blocked',approval:'draft'} as any)[s.phase]||s.phase:
@@ -51,16 +71,16 @@ export function present(s:State,plan=s.plan,editing=false):Run{
     const sum=(k:string)=>rows.every(x=>x[k]!=null)?rows.reduce((a,b)=>a+b[k],0):null
     const budget=counted.length?{attempts:attempts.length,partial:Number(counted.length<attempts.filter(x=>x.provider).length||counted.length<rows.length),missing:0,tokens:counted.reduce((t,x)=>t+x.input+x.output,0),credits:sum('credits'),usd:null}:undefined
     const route=editing?undefined:a||attempts.find(x=>x.id===done?.attempt)
-    const menu=n.fallbacks?.length?[n,...n.fallbacks].map(x=>[x.model,x.effort,x.credits].filter(v=>v!=null).join(' · ')).join(' / '):undefined
-    tasks[id]={status,attempt:attempts.length,local:!n.provider&&!manual,reused:done&&done.v!==s.v,needsRecovery:Object.hasOwn(s.refresh,id),pid:a?.workerPid,error:a?.error,budget,model:route?.model||menu,effort:route?.model?(route.effort||'默认'):menu?(n.routing||'primary'):undefined}
-    return {...n,needs,title:String(n.title||n.id),task:String(n.task||''),role,mode:manual?'pm':'text',model:typeof n.model==='string'?n.model:''}
+    tasks[id]={status,attempt:attempts.length,local:!n.provider&&!manual,reused:done&&done.v!==s.v,needsRecovery:Object.hasOwn(s.refresh,id),pid:a?.workerPid,error:a?.error,budget,model:route?.model,effort:route?.effort}
+    return {...n,needs,title:String(n.title||n.id),task:String(n.task||''),role,mode:manual?'pm':n.provider?'text':'local',model:typeof n.model==='string'?n.model:''}
  })
- return {plan:{...plan,nodes},tasks}
+ return {plan:{...plan,nodes},tasks,sessionModel}
 }
 // A single serial writer per graph. A stale writer cannot overwrite a later window.
 let generation=0
 function equivalent(a:View,b:View){
   return (['x','y','z','selected','scroll','tab','detail','all'] as const).every(k=>a[k]===b[k]) &&
+    (['vertical','width','height'] as const).every(k=>a.canvas?.[k]===b.canvas?.[k]) &&
     a.expanded.every((x,i)=>b.expanded[i]===x) &&
     Object.keys(a.xy).length===Object.keys(b.xy).length &&
     Object.entries(a.xy).every(([id,xy])=>xy[0]===b.xy[id]?.[0]&&xy[1]===b.xy[id]?.[1])
@@ -74,7 +94,10 @@ export function checkpoint(s:State,initial:any,fail:(msg:string)=>void){
    try{
     while(queued){
       const position=queued;queued=null
-      sequence=(await call('view_save',{...key,sequence,position})).sequence
+      // The canvas dimensions are per-window. Keep the on-disk view
+      // compatible with previous plugin versions and rollback.
+      const {canvas:_,...stored}=position
+      sequence=(await call('view_save',{...key,sequence,position:stored})).sequence
     }
    }catch(e:any){disabled=true;fail(e.message)}finally{sending=false}
  }
