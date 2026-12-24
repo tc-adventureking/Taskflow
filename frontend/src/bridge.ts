@@ -9,6 +9,18 @@ export const titles:Record<string,string>={approval:'等待确认',preview:'等�
 export const json=(x:unknown)=>JSON.stringify(x,null,2)
 export const clock=(at:number)=>new Date(at*1000).toLocaleTimeString('zh-CN',{hour12:false})
 export const host=typeof document!=='undefined'&&document.querySelector('meta[name=taskflow-dsh]')?'DSH':'Codex'
+// DSH host updates are sent by the sidebar adapter. They are deliberately kept
+// outside TaskFlow's durable ledger: native-chat usage is not a worker budget.
+export type HostUsage = {
+  calls: number
+  input: number
+  output: number
+  cachedRead: number
+  cachedWrite: number
+  total: number
+  model?: string
+}
+export const hostInfo: { usage?: HostUsage; appearance?: 'light' | 'dark' } = {}
 let seq=0
 const pending=new Map<number,{resolve:(x:any)=>void,reject:(e:Error)=>void}>()
 function post(method:string,params:any) {
@@ -22,6 +34,13 @@ function post(method:string,params:any) {
 export async function init(){
  window.addEventListener('message',({source,data})=>{
    if(source!==parent||!data)return
+   if(data.method==='host/update'){
+     Object.assign(hostInfo,data.params)
+     // DSH's default wallpaper is light; keep the panel on the same palette
+     // instead of letting the sandboxed iframe pick the OS dark scheme.
+     document.documentElement.style.setProperty('color-scheme',hostInfo.appearance||'light','important')
+     return
+   }
    const q=pending.get(data.id)
    if(q){pending.delete(data.id);if(data.error)q.reject(Error(data.error.message));else q.resolve(data.result)}
  })

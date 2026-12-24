@@ -38,7 +38,7 @@ import {
   Box,
 } from 'lucide-react'
 import { MessageCircle, ShieldCheck, CornerDownRight } from 'lucide-react'
-import { host, call, init, present, titles, checkpoint, cmd, json, clock, type Row, type Run, type Plan, type Task, type State, type View } from './bridge'
+import { host, hostInfo, call, init, present, titles, checkpoint, cmd, json, clock, type Row, type Run, type Plan, type Task, type State, type View } from './bridge'
 import { Inspection } from './inspection'
 import './style.css'
 import { NodeCost, countTokens } from './budget'
@@ -518,9 +518,9 @@ function App(){
    addEventListener('pagehide',flush)
    return ()=>{clearInterval(timer);removeEventListener('pagehide',flush)}
  },[])
- const s=data?.s,m=s?.meter.reported
- const active=s?{state:s.phase==='running'?'active':'idle',model:host+' · Taskflow',turns:s.v,tools:s.attempts.length,
-    tokens:m.input!=null&&m.output!=null?m.input+m.output:undefined,question:String(s.plan.name||s.id),
+ const s=data?.s,m=s?.meter.reported,hu=host==='DSH'?hostInfo.usage:undefined
+ const active=s?{state:s.phase==='running'?'active':'idle',model:hu?.model?'DSH · '+hu.model:host+' · Taskflow',turns:s.v,tools:s.attempts.length,
+    tokens:m.input!=null&&m.output!=null?m.input+m.output:hu?.total,question:String(s.plan.name||s.id),
     events:[...s.events.map(e=>({kind:'tool',body:[e.event,e.node,e.phase,e.error].filter(Boolean).join(' · '),at:new Date(e.at*1000).toISOString()})),
     ...s.mail.map(e=>({kind:'user',body:e.sender+' → '+e.to+'  '+e.text,at:new Date(e.at*1000).toISOString()}))].sort((a,b)=>a.at.localeCompare(b.at))}:undefined
  const newState:State={id:'',v:0,phase:'draft',plan:{name:'新工作流',nodes:[blank('T1')],limit:2},done:{},refresh:{},attempts:[],running:[],usage:[],events:[],mail:[],decision:{},meter:{reported:{}}}
@@ -596,7 +596,7 @@ function Board({s,w,error,warn,refresh,cancel,loading}:{s:State,w:Writer|null,er
  }
  const signature=JSON.stringify([!!draft,vert,ns.map(x=>[x.id,x.needs])])
  const msg=error||s.error||s.decision.block||(s.draining?.length?'旧进程退出前仍占用工位':s.decision.overrideEvidence?.accepted===false?'覆盖依据未通过，沿用自主选择':'')
- const m=s.meter.reported
+ const m=s.meter.reported,hu=host==='DSH'?hostInfo.usage:undefined
  const info=(index:number,title:string,value:any)=><details open={expanded[index]} onToggle={e=>{
    const on=e.currentTarget.open;if(expanded[index]===on)return
    const next=expanded.map((x,i)=>i===index?on:x);expand(next);persist({expanded:next})
@@ -608,10 +608,42 @@ function Board({s,w,error,warn,refresh,cancel,loading}:{s:State,w:Writer|null,er
  {!draft&&<span>{s.progress.join(' / ')} 已通过 · v{s.v}</span>}
  <span>并发上限 {p.limit??4}</span>
  {preview&&!draft&&<span className="delta">{s.v===1?'产品经理提案':'变更预览'} · {ns.length} 个任务</span>}</div>
- {!draft&&<button className="budget-total" onClick={()=>budget.current?.showModal()}>已知小计 · {m.input!=null&&m.output!=null?countTokens(m.input+m.output):'未上报'} Tokens · {m.credits??'未知'} 积分</button>}
- <dialog ref={budget} className="budget-box" aria-label="用量与预算"><div className="budget-head"><strong>经理与节点 · 已知小计</strong><button onClick={()=>budget.current?.close()}>关闭</button></div>
- <p>积分上限 {p.budget??'未指定'} · {String(p.budgetReason||'未上报的用量未知，缓存计入输入')}</p>
- <pre>{json(s.meter)}</pre><pre>{json(s.decision)}</pre></dialog></div>
+ {!draft&&<button className="budget-total" onClick={()=>budget.current?.showModal()}>{hu?<>DSH 主会话累计 <b>{countTokens(hu.total)}</b> Tokens · 节点小计 {m.input!=null&&m.output!=null?countTokens(m.input+m.output):'未上报'}</>:<>已知小计 · {m.input!=null&&m.output!=null?countTokens(m.input+m.output):'未上报'} Tokens · {m.credits??'未知'} 积分</>}</button>}
+  <dialog ref={budget} className="budget-box usage-dialog" aria-label="用量与预算">
+   <div className="budget-head"><strong>用量与预算</strong><button onClick={()=>budget.current?.close()}>关闭</button></div>
+   <div className="usage-view">
+    {hu?(()=>{
+     const inputAll=hu.input+hu.cachedRead+hu.cachedWrite
+     const rate=inputAll?100*hu.cachedRead/inputAll:0
+     const pct=(n:number)=>hu.total?Math.max(0,100*n/hu.total):0
+     return <section className="usage-hero">
+      <div className="usage-title"><div><span className="usage-kicker">DSH 主会话</span><h3>累计用量</h3></div><span className="usage-chip">{hu.model||'当前模型'}</span></div>
+      <div className="usage-total"><strong>{countTokens(hu.total)}</strong><span>Tokens</span></div>
+      <p className="usage-sub">已记录 <b>{countTokens(hu.calls)}</b> 次模型响应 · 每次响应后更新</p>
+      <div className="usage-bar" role="img" aria-label={`总量构成：未缓存输入 ${countTokens(hu.input)}，缓存读 ${countTokens(hu.cachedRead)}，缓存写 ${countTokens(hu.cachedWrite)}，输出 ${countTokens(hu.output)}`}>
+       {hu.input>0&&<i className="uncached" style={{width:pct(hu.input)+'%'}}/>}
+       {hu.cachedRead>0&&<i className="cached" style={{width:pct(hu.cachedRead)+'%'}}/>}
+       {hu.cachedWrite>0&&<i className="written" style={{width:pct(hu.cachedWrite)+'%'}}/>}
+       {hu.output>0&&<i className="output" style={{width:pct(hu.output)+'%'}}/>}
+      </div>
+      <div className="usage-cards">
+       <div className="usage-card"><small><i className="dot uncached"/>未缓存输入</small><strong>{countTokens(hu.input)}</strong><span>本次新送入的输入</span></div>
+       <div className="usage-card"><small><i className="dot cached"/>缓存命中</small><strong>{countTokens(hu.cachedRead)}</strong><span>命中率 <b>{rate.toFixed(1)}%</b></span></div>
+       <div className="usage-card"><small><i className="dot output"/>模型输出</small><strong>{countTokens(hu.output)}</strong><span>已生成内容</span></div>
+      </div>
+      {hu.cachedWrite>0&&<p className="usage-note">另有缓存写入 <b>{countTokens(hu.cachedWrite)}</b> Tokens，已计入总量。</p>}
+      <p className="usage-note">缓存命中率按缓存读 ÷（未缓存输入＋缓存读＋缓存写）计算。这里统计整段会话，包含本次预览操作本身。</p>
+     </section>
+    })():<section className="usage-empty"><strong>主会话用量暂不可用</strong><span>尚未读到当前 DSH 会话的用量记录，稍后会自动重试。</span></section>}
+    <section className="usage-workers">
+     <div className="usage-section-head"><h3>TaskFlow 节点上报</h3><span className="usage-chip muted">单独核算</span></div>
+     {m.input!=null&&m.output!=null?<div className="usage-worker-total"><div><small>独立 worker 已知用量</small><strong>{countTokens(m.input+m.output)} <span>Tokens</span></strong></div><div><small>折算积分</small><strong>{m.credits!=null?countTokens(m.credits):'未报价'}</strong></div></div>:<div className="usage-empty compact"><strong>本轮暂无节点级用量</strong><span>这张任务图由主会话直接完成，没有独立 worker 上报。因此不虚增节点用量或积分，也不把主会话重复计入。</span></div>}
+     {p.budget!=null&&<p className="usage-note">节点预算上限：{p.budget} 积分{p.budgetReason?` · ${p.budgetReason}`:''}</p>}
+    </section>
+    <p className="usage-foot">Token 是数量，不等于金额。DSH 原生用量用于了解上下文与缓存消耗；只有 TaskFlow worker 的已上报用量才参与其积分预算，主会话不重复计费。</p>
+    <details className="usage-advanced"><summary>高级信息：原始数据</summary><h4>DSH 主会话</h4><pre>{json(hu||null)}</pre><h4>TaskFlow 节点计量</h4><pre>{json(s.meter)}</pre><h4>调度决策</h4><pre>{json(s.decision)}</pre></details>
+   </div>
+  </dialog></div>
  <div className="actions">
  {draft?<><button onClick={()=>{if(!w)cancel();else{edit(null);pick(s.plan.nodes[0].id);inspect(false)}}}>取消</button>
  <button disabled={ns.length>=24} onClick={add}><Plus/>添加任务</button>
@@ -687,5 +719,3 @@ function Board({s,w,error,warn,refresh,cancel,loading}:{s:State,w:Writer|null,er
  </ui.Provider>
 }
 createRoot(document.getElementById('root')!).render(<App/>)
-
-

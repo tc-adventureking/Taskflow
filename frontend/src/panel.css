@@ -10,3 +10,44 @@
 button.link {padding:4px 8px;margin:2px}
 @media(max-width:500px){.actions{flex-wrap:wrap}.heading .actions{max-width:100%}header select{min-width:60px}}
 
+/* Human-readable usage view (adapted from the Codex desktop summary cards). */
+.usage-dialog {width:min(620px,95vw);padding:20px;border-radius:16px}
+.usage-view {display:flex;flex-direction:column;gap:14px;margin-top:14px;color:#20345b;font-variant-numeric:tabular-nums}
+.usage-hero {padding:18px;border:1px solid #d7e2fa;border-radius:14px;background:linear-gradient(145deg,#f2f6ff 0%,#edf4ff 55%,#f7f9ff 100%)}
+.usage-title,.usage-section-head {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.usage-title h3,.usage-section-head h3 {margin:2px 0 0;font-size:17px;color:#18336f}
+.usage-kicker {font-size:11px;font-weight:700;letter-spacing:.08em;color:#4568c4}
+.usage-chip {display:inline-flex;align-items:center;max-width:55%;padding:4px 9px;border:1px solid #bdcff3;border-radius:999px;background:#fff;color:#3659ad;font:600 11px Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.usage-chip.muted {color:#5c6d89;border-color:#d9e1ee;background:#f4f6fa;font-family:inherit}
+.usage-total {display:flex;align-items:baseline;gap:8px;margin-top:14px;color:#15317a}
+.usage-total strong {font-size:34px;line-height:1.05;letter-spacing:-.02em}
+.usage-total span {font-size:14px;font-weight:600;color:#4c64a4}
+.usage-sub {margin:6px 0 0;color:#5e7097;font-size:12px}
+.usage-sub b {color:#314f95}
+.usage-bar {display:flex;height:9px;margin-top:15px;border-radius:99px;background:#dce5f5;overflow:hidden;gap:1px}
+.usage-bar i {display:block;height:100%;min-width:2px}
+.uncached {background:#85a9ff}.cached {background:#4c79e8}.written {background:#9a7bea}.output {background:#2fb69d}
+.dot {display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%}
+.usage-cards {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:15px}
+.usage-card {display:flex;flex-direction:column;min-width:0;padding:11px 12px;border:1px solid #dce5f5;border-radius:10px;background:#ffffffd9}
+.usage-card small {display:flex;align-items:center;gap:1px;color:#5d7097;font-size:11px;white-space:nowrap}
+.usage-card strong {margin-top:5px;color:#1b3571;font-size:19px;line-height:1.25;overflow-wrap:anywhere}
+.usage-card>span {margin-top:3px;color:#7887a1;font-size:10.5px;line-height:1.4}
+.usage-card>span b {color:#3f64bf}
+.usage-note {margin:11px 0 0;color:#667896;font-size:11.5px;line-height:1.65}
+.usage-note b {color:#34539a}
+.usage-workers {padding:14px 15px;border:1px solid #dde5f2;border-radius:12px;background:#fbfcff}
+.usage-empty {display:flex;flex-direction:column;gap:5px;padding:14px 15px;border-radius:11px;background:#f1f4fa;color:#536582}
+.usage-empty strong {color:#263f70;font-size:13px}
+.usage-empty span {font-size:12px;line-height:1.65}
+.usage-empty.compact {margin-top:10px;background:#f5f7fb}
+.usage-worker-total {display:flex;gap:28px;margin-top:10px}
+.usage-worker-total small {display:block;color:#667896;font-size:11px}
+.usage-worker-total strong {display:block;margin-top:3px;color:#203d7b;font-size:19px}
+.usage-worker-total strong span {font-size:11px;font-weight:500;color:#6b7fa3}
+.usage-foot {margin:0;padding:0 2px;color:#71819c;font-size:11px;line-height:1.7}
+.usage-advanced {border-top:1px dashed #dce4f0;padding-top:10px;color:#62738f;font-size:11.5px}
+.usage-advanced summary {cursor:pointer;font-weight:600;color:#4e6592}
+.usage-advanced h4 {margin:10px 0 4px;font-size:11px;color:#52698f}
+.usage-advanced pre {margin:0;padding:9px 10px;border:1px solid #e0e7f2;border-radius:8px;background:#f7f9fc;color:#425573;font-size:10.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
+@media(max-width:430px){.usage-cards{grid-template-columns:1fr}.usage-card{flex-direction:row;align-items:center;gap:8px;flex-wrap:wrap}.usage-card strong{margin:0;margin-left:auto}.usage-card>span{flex-basis:100%}.usage-total strong{font-size:29px}}
