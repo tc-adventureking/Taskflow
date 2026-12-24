@@ -1,6 +1,6 @@
 {
   "name": "dsh-taskflow-local",
-  "version": "1.0.0-rc.27",
+  "version": "1.0.0-rc.28",
   "type": "module",
   "main": "./index.js",
   "exports": {
