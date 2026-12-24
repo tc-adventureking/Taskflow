@@ -50,6 +50,36 @@ export function arrange(nodes:NodeRef[],vertical:boolean,cost:(id:string)=>boole
   return locations
 }
 
+/**
+ * Restore saved drag offsets in flow coordinates, not raw positions from a
+ * different layout direction. Position data without orientation metadata
+ * can still be rebased from the nearest automatic arrangement.
+ */
+export function restoreLayout(nodes:NodeRef[], vertical:boolean, cost:(id:string)=>boolean,
+    saved?:Record<string,number[]>, savedVertical?:boolean) {
+  const target=arrange(nodes,vertical,cost)
+  if(!saved)return {positions:target,sameDirection:false}
+  function residual(layout:Map<string,XY>) {
+    return nodes.reduce((score,{id})=>{
+      if(!Object.hasOwn(saved!,id))return score
+      const p=layout.get(id)!, [x,y]=saved![id]
+      return score+Math.abs(x-p.x)+Math.abs(y-p.y)
+    },0)
+  }
+  const other=arrange(nodes,!vertical,cost)
+  const sourceVertical=savedVertical??(residual(other)<residual(target)?!vertical:vertical)
+  for(const {id} of nodes){
+    if(!Object.hasOwn(saved,id))continue
+    const [x,y]=saved[id]
+    if(sourceVertical===vertical)target.set(id,{x,y})
+    else{
+      const a=other.get(id)!,b=target.get(id)!
+      target.set(id,{x:b.x+y-a.y,y:b.y+x-a.x})
+    }
+  }
+  return {positions:target,sameDirection:sourceVertical===vertical}
+}
+
 type Box={x:number,y:number,w:number,h:number}
 type Link={from:string,to:string}
 type Face='left'|'right'|'top'|'bottom'
