@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs'
 import {stripTypeScriptTypes} from 'node:module'
 import assert from 'node:assert/strict'
 const code=readFileSync(new URL('../frontend/src/topology.ts',import.meta.url),'utf8')
-const {levels,arrange,paths}=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(code)).toString('base64'))
+const {levels,arrange,restoreLayout,paths}=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(code)).toString('base64'))
 const make=rows=>rows.map(([id,...needs])=>({id,needs}))
 const quote=make([['north'],['west'],['verify','north','west'],['last','west','north','verify']])
 const bundles=[
@@ -73,6 +73,16 @@ function verify(ns,vert,zoom,reverse,priced){
 }
 for(const b of bundles)for(const v of [true,false])for(const z of [.55,1,1.5])for(const m of [false,true])
   for(const cost of [()=>false,()=>true,k=>k.length%2===0])verify(b,v,z,m,cost)
+// A saved wide layout uses a narrow baseline while retaining intentional drag offsets.
+const wide=arrange(quote,false,()=>false),narrow=arrange(quote,true,()=>false)
+const saved=Object.fromEntries([...wide].map(([id,p])=>[id,[p.x,p.y]]))
+saved.north[0]+=11;saved.north[1]-=7
+const adapted=restoreLayout(quote,true,()=>false,saved)
+assert.equal(adapted.sameDirection,false)
+assert.deepEqual(adapted.positions.get('north'),{x:narrow.get('north').x-7,y:narrow.get('north').y+11})
+const roundTrip=restoreLayout(quote,false,()=>false,Object.fromEntries([...adapted.positions].map(([id,p])=>[id,[p.x,p.y]])),true)
+assert.deepEqual(roundTrip.positions.get('north'),{x:saved.north[0],y:saved.north[1]})
+assert.equal(restoreLayout(quote,false,()=>false,saved,false).sameDirection,true)
 assert.equal(levels(make([['a','b'],['b','a']])).size,0)
 assert.deepEqual(paths(new Map(),[{from:'s',to:'t'}],false),[''])
 console.log(count,'layouts,',total,'edges. Orientation, reverse direction, zoom, status, obstacle, immutable links and cycle checks passed.')

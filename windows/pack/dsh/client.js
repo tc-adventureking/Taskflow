@@ -12,20 +12,72 @@ window.__ModuleLoader__.load({id:'dsh-taskflow-local',factory(require){
           const v=await r.json();if(!r.ok)throw Error(v.error)
           return v
        }
+       // rc.3: modelSelection.lastUsed is independent of the next request route;
+       // tokenUsage is the complete durable-log projection, not a paged event window.
+       // Borrow the existing session only. Never retain/activate it or scan its events.
+       setIssue('')
+       let selection,usage,offModel,offUsage,initialized=false
+       function context(){
+          const theme=ctx.get?.('theme')?.getTheme()?.active?.colorScheme
+          const model=selection?.getSnapshot()?.lastUsed?.model
+          const snapshot=usage?.getSnapshot()
+          const keys=['uncachedInputTokens','outputTokens','cacheReadTokens','cacheWriteTokens']
+          const buckets=snapshot&&keys.every(k=>Number.isSafeInteger(snapshot[k])&&snapshot[k]>=0)
+            ?Object.fromEntries(keys.map(k=>[k,snapshot[k]])):null
+          return {
+             theme:theme==='light'||theme==='dark'?theme:null,
+             taskflowSessionModel:typeof model==='string'?model.slice(0,160):null,
+             taskflowTokenUsage:buckets,
+          }
+       }
+       let lastContext=''
+       const notify=()=>{
+          if(!initialized||!same())return
+          const value=context(),key=JSON.stringify(value)
+          if(key===lastContext)return
+          lastContext=key
+          frame.current?.contentWindow?.postMessage({
+             jsonrpc:'2.0',method:'ui/notifications/host-context-changed',params:value,
+          },'*')
+       }
+       function bind(){
+          if(!same())return
+          const projections=ctx.get?.('sessions')?.binding(tid)?.session?.projections
+          const nextSelection=projections?.faceOf('modelSelection')
+          const nextUsage=projections?.faceOf('tokenUsage')
+          if(nextSelection!==selection){
+             offModel?.();selection=nextSelection;offModel=selection?.subscribe(notify)
+          }
+          if(nextUsage!==usage){
+             offUsage?.();usage=nextUsage;offUsage=usage?.subscribe(notify)
+          }
+          notify()
+       }
+       const offTheme=ctx.on('theme/change',notify)
+       // An already-bound generation may become available after this tab mounts.
+       // retainInfo observes existence without retaining it or doing history I/O.
+       const offBinding=ctx.get?.('sessions')?.retainInfo?.(tid)?.subscribe(bind)
+       bind()
        const receive=async e=>{
           if(!same()||e.source!==frame.current?.contentWindow||!e.data?.id)return
           const {id,method,params}=e.data
           try{
              let result={}
-             if(method==='tools/call'&&params.name==='taskflow_panel')result={content:[{type:'text',text:JSON.stringify(await api(params.arguments))}]}
+             if(method==='ui/initialize'){
+                bind()
+                initialized=true
+                const value=context();lastContext=JSON.stringify(value)
+                result={hostContext:value}
+             }
+             if(method==='tools/call'&&params?.name==='taskflow_panel')result={content:[{type:'text',text:JSON.stringify(await api(params.arguments))}]}
              if(same())e.source.postMessage({jsonrpc:'2.0',id,result},'*')
           }catch(err){if(same())e.source.postMessage({jsonrpc:'2.0',id,error:{message:err.message}},'*')}
        }
        window.addEventListener('message',receive)
-       api(null).then(x=>{if(same()){setIssue('');frame.current.srcdoc=x.html.replace('<head>','<head><meta name="taskflow-dsh">')}}).catch(err=>setIssue(err.message))
-       return ()=>{controller.abort();window.removeEventListener('message',receive)}
+       api(null).then(x=>{if(same()){setIssue('');frame.current.srcdoc=x.html.replace('<head>','<head><meta name="taskflow-dsh">')}}).catch(err=>{if(same())setIssue(err.message)})
+       return ()=>{controller.abort();offTheme?.();offBinding?.();offModel?.();offUsage?.();window.removeEventListener('message',receive)}
      },[tid])
-     return h(React.Fragment,null,issue,h('iframe',{ref:frame,sandbox:'allow-scripts',title:'任务拓扑',style:{width:'100%',height:'100%',border:0}}))
+     return h(React.Fragment,null,issue,h('iframe',{key:tid,ref:frame,sandbox:'allow-scripts',title:'任务拓扑',style:{width:'100%',height:'100%',border:0}}))
    }
    ctx.effect(()=>ctx.sidebarRightTabs.register({id,kind:id,title:()=>'任务拓扑',guide:[{id,order:21,title:()=>'任务拓扑',description:()=>'当前会话的依赖、核验和交付',icon:()=>h('span',null,'◩')}]}),'Taskflow')
    for(const [name,component] of [['sidebar.right.pane.tab',App],['sidebar.right.pane.tab.title',()=>h('span',null,'任务拓扑')]]){
