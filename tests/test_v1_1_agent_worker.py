@@ -169,6 +169,18 @@ class Test(unittest.TestCase):
         self.call('rollback')
         self.assertEqual((self.root/'a').read_text(), 'old')
 
+    def test_unrelated_chat_file_not_visible(self):
+        (self.root/'a').write_text('approved')
+        (self.root/'unrelated.txt').write_text('private chat text')
+        self.reply=lambda task,turn: [calls(
+            ('read_file',dict(path='unrelated.txt')),
+            ('write_file',dict(path='a',content='new'))),FINISH][turn]
+        self.start(node())
+        self.wait()
+        responses=[json.loads(m['content']) for m in self.requests[1][2]['messages'] if m['role']=='tool']
+        self.assertTrue(responses[0].get('error'))
+        self.assertNotIn('private chat text',str(self.requests))
+
     def test_upstream(self):
         (self.root/'a').write_text('stale')
         def reply(task, turn):
@@ -209,7 +221,7 @@ class Test(unittest.TestCase):
         self.assertEqual(s['error'], 'budget_exceeded')
         self.assertEqual(len(s['attempts']), 1)
         self.assertEqual(s['meter']['reported']['credits'], 2)
-        self.assertEqual(s['attempts'][0]['workerMeta'], dict(turns=2, toolCalls=1, blockedWrites=[], ignoredChanges=[]))
+        self.assertEqual(s['attempts'][0]['workerMeta'], dict(turns=2, toolCalls=1, blockedWrites=[], ignoredChanges=[], sandboxFiles=0))
 
     def test_missing_credits(self):
         self.modify = lambda data, turn: data['usage'].pop('credits') if turn == 1 else None

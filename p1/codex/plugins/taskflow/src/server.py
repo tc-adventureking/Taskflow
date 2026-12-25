@@ -2,7 +2,7 @@ import argparse,sys,json,os,threading
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from core import Engine,HOME,dump,need
-VERSION='1.1.0'
+VERSION='1.1.1'
 ops='open panel context propose start approve status history delivery revise merge reject retry recover rollback pause resume commit send usage concern resolve hold release stop'.split()
 URI='ui://taskflow-rewrite/graph.html'
 RESOURCE=dict(uri=URI,name='任务拓扑',mimeType='text/html;profile=mcp-app')
@@ -17,6 +17,7 @@ def tool(k):
     if k in ('context','propose','start','recover'):
         desc[k]+=' workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true 并批准。upgrade 可仅调整 effort。'
         desc[k]+=' workers.agent 列出可用模型和推理强度。provider=agent 需要 model、task 和相同审批，使用沙箱工具。maxTurns 为 1–24，默认 12，timeoutSeconds 默认 180。upgrade 可调整模型、推理强度、轮数或超时。'
+        desc[k]+=' 独立 Worker 仅接收该节点已批准的 files 原始快照、read 对应的完整 refs 和上游交付文件；行范围引用仅传摘录。显式声明依赖，缺少时修订计划并审批，不复制整个聊天目录。'
         turns=dict(type='integer',minimum=1,maximum=24,default=12)
         timeout=dict(type='integer',minimum=30,maximum=600,description='codex 默认 300 秒，agent 默认 180 秒。')
         props=schema['properties']

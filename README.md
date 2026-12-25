@@ -1,35 +1,37 @@
 # TaskFlow 任务拓扑
 
-[English](README.en.md) · [Windows x64 发行包](https://github.com/tc-adventureking/Taskflow/releases/tag/v1.1.0) · [安全反馈](SECURITY.md)
+[English](README.en.md) · [Windows x64 发行包](https://github.com/tc-adventureking/Taskflow/releases/tag/v1.1.1) · [安全反馈](SECURITY.md)
 
-**1.1.0 预发布版**，面向 Windows 11 x64。当前会话负责拆分任务、比较方案、提交拓扑和检查交付。节点可以独立执行或等待上游，支持修订、重批、暂停和恢复。拓扑由需求决定。
+**1.1.1 预发布版**，面向 Windows 11 x64。当前会话负责拆分任务、比较方案、提交拓扑和检查交付。节点可以独立执行或等待上游，支持修订、重批、暂停和恢复。拓扑由需求决定。
 
-![模拟任务的依赖、验收结果与交付文件](https://raw.githubusercontent.com/tc-adventureking/Taskflow/v1.1.0/docs/graph-v1.png)
+![模拟任务的依赖、验收结果与交付文件](https://raw.githubusercontent.com/tc-adventureking/Taskflow/v1.1.1/docs/graph-v1.png)
 
 上图用模拟数据演示，未调用真实模型。选用下列一种安装方式。请先结束旧任务并停用同一宿主里的旧插件。1.x 不读取 0.x 的运行账本，原版见 [0.21.0-beta.2](https://github.com/tc-adventureking/Taskflow/tree/v0.21.0-beta.2)。
 
+独立 Worker 的沙箱仅复制该节点已批准的 files 原始快照、read 指定的完整 refs 和上游交付文件；行范围引用仅作为摘录传入。请显式声明构建配置、依赖模块与测试文件，不复制整个聊天目录。仍保留 2,000 文件 / 64 MiB 上限。
+
 ## 仅在 DSH 中安装
 
-需要 DSH ≥ 0.3.0-rc.3、可从 PATH 启动的 Python 3.13+。在已初始化的桌面配置中安装。npm 版本可用后，打开插件管理，添加 `dsh-taskflow-local@1.1.0`，或执行
+需要 DSH ≥ 0.3.0-rc.3、可从 PATH 启动的 Python 3.13+。在已初始化的桌面配置中安装。npm 版本可用后，打开插件管理，添加 `dsh-taskflow-local@1.1.1`，或执行
 
 ```powershell
-dsh plugin --profile desktop add dsh-taskflow-local@1.1.0
+dsh plugin --profile desktop add dsh-taskflow-local@1.1.1
 ```
 
 也可从发行页下载 TGZ 并在下载目录中执行下列命令。无需等待 Discover 收录。
 
 ```powershell
-dsh plugin --profile desktop add .\dsh-taskflow-local-1.1.0.tgz
+dsh plugin --profile desktop add .\dsh-taskflow-local-1.1.1.tgz
 ```
 
-GitHub 源码入口为 `github:tc-adventureking/Taskflow#v1.1.0`。重新打开 DSH，在项目目录的主会话中调用 `taskflow_open`，从右侧新增标签页选择「任务拓扑」。项目目录来自 DSH 会话。侧栏通过 DSH 的受保护本地路由访问该会话，不另开监听端口。
+GitHub 源码入口为 `github:tc-adventureking/Taskflow#v1.1.1`。重新打开 DSH，在项目目录的主会话中调用 `taskflow_open`，从右侧新增标签页选择「任务拓扑」。项目目录来自 DSH 会话。侧栏通过 DSH 的受保护本地路由访问该会话，不另开监听端口。
 
 ## 在 Codex 中安装
 
 使用支持插件市场的 Codex CLI 和 Python 3.13+。在**要操作的项目根目录**运行。插件市场来自本仓库，安装命令不依赖社区目录刷新。
 
 ```powershell
-codex plugin marketplace add tc-adventureking/Taskflow --ref v1.1.0
+codex plugin marketplace add tc-adventureking/Taskflow --ref v1.1.1
 codex plugin add taskflow@taskflow-local --json
 codex mcp list --json
 $env:TASKFLOW_WORKSPACE = (Get-Location).Path
@@ -40,7 +42,7 @@ codex
 
 ## Windows 离线包
 
-下载发行附件 `Taskflow-v1.1.0-Windows-x64.zip`，对照 `SHA256SUMS.txt` 核验后解压，内含 Python。进入解压目录执行，按需替换示例路径。项目目录须已存在，安装目录与数据目录使用独立空目录，三者互不嵌套。
+下载发行附件 `Taskflow-v1.1.1-Windows-x64.zip`，对照 `SHA256SUMS.txt` 核验后解压，内含 Python。进入解压目录执行，按需替换示例路径。项目目录须已存在，安装目录与数据目录使用独立空目录，三者互不嵌套。
 
 ```powershell
 .\setup.cmd install D:\Apps\Taskflow --workspace D:\Projects\Demo --data D:\TaskflowData

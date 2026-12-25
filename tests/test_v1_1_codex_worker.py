@@ -141,7 +141,7 @@ class Test(unittest.TestCase):
         (self.root/'secrets').mkdir()
         (self.root/'secrets'/'token.txt').write_text('secret')
         d=self.store/'box'
-        baseline=sandbox.prepare_sandbox(self.root,d,{'a':'new'},{'ref':'text'})
+        baseline=sandbox.prepare_sandbox(self.root,d,{'a':'new'},{'ref':'text'},declared_files=['normal'])
         self.assertEqual(set(baseline),{'normal','a','ref'})
         (d/'normal').write_text('modified')
         self.assertEqual(sandbox.collect_outputs(d,['a'],baseline),({'a':'new'},['normal']))
@@ -162,10 +162,10 @@ class Test(unittest.TestCase):
                 sandbox.collect_outputs(d,['bad'],baseline)
         with patch.object(sandbox,'MAX_FILES',2):
             with self.assertRaisesRegex(core.Refusal,'sandbox_limit'):
-                sandbox.prepare_sandbox(self.root,self.store/'box_files',{'x':'1','y':'2'})
+                sandbox.prepare_sandbox(self.root,self.store/'box_files',{'x':'1','y':'2'},declared_files=['normal'])
         with patch.object(sandbox,'MAX_TOTAL_BYTES',5):
             with self.assertRaisesRegex(core.Refusal,'sandbox_limit'):
-                sandbox.prepare_sandbox(self.root,self.store/'box_bytes',{'x':'123456'})
+                sandbox.prepare_sandbox(self.root,self.store/'box_bytes',{'x':'123456'},declared_files=[])
 
     def test_isolated_codex_home(self):
         user_home=self.base/'user-codex'
@@ -194,12 +194,14 @@ class Test(unittest.TestCase):
         (self.root/'notes.txt').write_text('token sk-abcdefghijklmnopqrstuvwxyz123456\n')
         (self.root/'pem.txt').write_text('-----BEGIN RSA PRIVATE KEY-----\nabc\n')
         d=self.store/'box_secret'
-        skipped=[]
-        baseline=sandbox.prepare_sandbox(self.root,d,{},skipped_sensitive=skipped)
+        baseline=sandbox.prepare_sandbox(self.root,d,{},declared_files=['safe.py'])
         self.assertEqual(set(baseline),{'safe.py'})
-        self.assertEqual(set(skipped),{'config.json','settings.yaml','notes.txt','pem.txt'})
-        for name in ('config.json','settings.yaml','notes.txt','pem.txt'):
+        for i,name in enumerate(('config.json','settings.yaml','notes.txt','pem.txt')):
             self.assertFalse((d/name).exists())
+            with self.assertRaisesRegex(core.Refusal,'sensitive'):
+                sandbox.prepare_sandbox(self.root,self.store/f'box_secret_{i}',{},declared_files=[name])
+        with self.assertRaisesRegex(core.Refusal,'sensitive'):
+            sandbox.prepare_sandbox(self.root,self.store/'secret_overlay',{}, {'.env.dev':'secret'},declared_files=[])
 
     def test_locked_unrelated_file_skipped(self):
         (self.root/'safe.py').write_text('ok = 1\n')
@@ -209,11 +211,10 @@ class Test(unittest.TestCase):
             if p.name=='locked.tmp':raise PermissionError('sharing violation')
             return orig_read(p)
         d=self.store/'box_locked'
-        unreadable=[]
         with patch.object(Path,'read_bytes',guarded_read):
-            baseline=sandbox.prepare_sandbox(self.root,d,{'out.py':'x=2\n'},skipped_unreadable=unreadable)
+            baseline=sandbox.prepare_sandbox(self.root,d,{'out.py':'x=2\n'},declared_files=['safe.py'])
         self.assertEqual(set(baseline),{'safe.py','out.py'})
-        self.assertEqual(unreadable,['locked.tmp'])
+        self.assertFalse((d/'locked.tmp').exists())
 
     def test_stderr_polling_and_on_update_resilience(self):
         self.mock()
@@ -364,8 +365,56 @@ class Test(unittest.TestCase):
 
     def test_command(self):
         args=codex_worker._build_command('codex.exe',self.root,node(model='example',effort='high'))
-        self.assertEqual(args,['codex.exe','exec','--ephemeral','--approve-for-me','--json','-C',
+        self.assertEqual(args,['codex.exe','exec','--ephemeral','--approve-for-me','--skip-git-repo-check','--json','-C',
                                str(self.root),'-m','example','--effort','high','-'])
+
+    def test_large_chat_directory_scoped(self):
+        (self.root/'target.py').write_text('live modification')
+        (self.root/'unrelated.txt').write_text('private context')
+        (self.root/'long_input.txt').write_text('selected excerpt\nprivate remainder')
+        many=self.root/'other_chat'
+        many.mkdir()
+        # Reproduce the old failure on a directory larger than MAX_FILES.
+        for i in range(sandbox.MAX_FILES+1):
+            (many/f'{i}.txt').touch()
+        d=self.store/'scoped'
+        with patch.object(sandbox, '_scan', side_effect=AssertionError('whole project scan')):
+            baseline=sandbox.prepare_sandbox(self.root,d,{'upstream.txt':'approved result'},
+                {'reference.txt':'approved reference'},declared_files=['target.py','new.py'],
+                output_bases={'target.py':'approved snapshot','new.py':None})
+        self.assertEqual(set(baseline),{'target.py','upstream.txt','reference.txt'})
+        self.assertEqual((d/'target.py').read_text(),'approved snapshot')
+        self.assertFalse((d/'unrelated.txt').exists())
+        self.assertFalse((d/'other_chat').exists())
+        self.assertFalse((d/'long_input.txt').exists())
+        self.assertFalse((d/'new.py').exists())
+        self.assertEqual((self.root/'target.py').read_text(),'live modification')
+
+    def test_selected_limit_stays_enforced(self):
+        with patch.object(sandbox,'MAX_FILES',1):
+            with self.assertRaisesRegex(core.Refusal,'sandbox_limit'):
+                sandbox.prepare_sandbox(self.root,self.store/'too_many',{'one':'a','two':'b'},declared_files=[])
+        with patch.object(sandbox,'MAX_TOTAL_BYTES',3):
+            with self.assertRaisesRegex(core.Refusal,'sandbox_limit'):
+                sandbox.prepare_sandbox(self.root,self.store/'too_big',{'one':'abcd'},declared_files=[])
+        with self.assertRaisesRegex(core.Refusal,'path'):
+            sandbox.prepare_sandbox(self.root,self.store/'escape',{'../escape.txt':'bad'},declared_files=[])
+        self.assertFalse((self.store/'escape.txt').exists())
+
+    def test_ref_excerpt_is_not_full_copy(self):
+        (self.root/'source.txt').write_bytes(b'selected line\nprivate line\n')
+        specs={'part':{'path':'source.txt','lines':[1,1]}}
+        run={'plan':{'refs':specs},
+             'refs':core.references.capture(self.root,specs,core.clean),
+             'base':{},'done':{},'mail':[]}
+        n=dict(node(task='read'),read=['part'])
+        job=core.makejob(run,n)
+        self.assertEqual(job['data'],{'ref:part':'selected line\n'})
+        self.assertEqual(job['refFiles'],{})
+        d=self.store/'excerpt'
+        self.assertEqual(sandbox.prepare_sandbox(self.root,d,{},job['refFiles'],declared_files=[],
+                         output_bases=job['outputBases']),{})
+        self.assertFalse((d/'source.txt').exists())
 
     def test_timeout(self):
         self.mock()
