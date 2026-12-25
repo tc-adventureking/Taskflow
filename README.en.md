@@ -1,21 +1,21 @@
 # TaskFlow · Windows x64
 
-[中文](README.md) · [Release and checksums](https://github.com/tc-adventureking/Taskflow/releases/tag/v1.0.0-rc.28)
+[中文](README.md) · [Release and checksums](https://github.com/tc-adventureking/Taskflow/releases/tag/v1.0.0-rc.29)
 
-**1.0.0-rc.28 is a release candidate.** Plan work in the current session, inspect dependencies, approve revisions and check delivered files. Finish older runs and disable duplicate integrations before installing. This release uses a separate ledger from 0.x.
+**1.0.0-rc.29 is a release candidate.** Plan work in the current session, inspect dependencies, approve revisions and check delivered files. Finish older runs and disable duplicate integrations before installing. This release uses a separate ledger from 0.x.
 
-![Simulated review of a price comparison](https://raw.githubusercontent.com/tc-adventureking/Taskflow/v1.0.0-rc.28/docs/graph-v1.png)
+![Simulated review of a price comparison](https://raw.githubusercontent.com/tc-adventureking/Taskflow/v1.0.0-rc.29/docs/graph-v1.png)
 
 ## DeepSeek Harness
 
-Use Windows 11 x64, DSH >= 0.3.0-rc.3 and Python 3.13+ on PATH. From an initialized desktop profile, run `dsh plugin --profile desktop add dsh-taskflow-local@1.0.0-rc.28` once available on npm. Alternatively, download the release TGZ and run `dsh plugin --profile desktop add .\dsh-taskflow-local-1.0.0-rc.28.tgz`. Reopen DSH, ask for `taskflow_open` in the main project session and add 任务拓扑 to the right sidebar. The package binds to the DSH session directory and uses a protected loopback route.
+Use Windows 11 x64, DSH >= 0.3.0-rc.3 and Python 3.13+ on PATH. From an initialized desktop profile, run `dsh plugin --profile desktop add dsh-taskflow-local@1.0.0-rc.29` once available on npm. Alternatively, download the release TGZ and run `dsh plugin --profile desktop add .\dsh-taskflow-local-1.0.0-rc.29.tgz`. Reopen DSH, ask for `taskflow_open` in the main project session and add 任务拓扑 to the right sidebar. The package binds to the DSH session directory and uses a protected loopback route.
 
 ## Codex
 
 Use Python 3.13+ on PATH. In PowerShell, start in the project directory you intend to authorize.
 
 ```powershell
-codex plugin marketplace add tc-adventureking/Taskflow --ref v1.0.0-rc.28
+codex plugin marketplace add tc-adventureking/Taskflow --ref v1.0.0-rc.29
 codex plugin add taskflow@taskflow-local --json
 codex mcp list --json
 $env:TASKFLOW_WORKSPACE = (Get-Location).Path
