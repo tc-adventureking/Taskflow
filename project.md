@@ -1,14 +1,13 @@
 # Project Status
 
 ## 当前阶段
-TaskFlow v1.1（`feat/v1.1-parallel-workers`）全部 3 个阶段、两轮红队 P0/P1 安全清零修复及真实 Codex 端到端并行交互验收已完成。
+TaskFlow **1.1.0** 正式发布版本：支持 Codex CLI 独立并行会话 Worker、多模型 API Agentic Loop 并行 Worker、双宿主一致的模型/强度/自定义头像展示、蓝色主操作与可爱云狐图标，以及两轮红队 P0 清零安全隔离加固。
 
 ## 已完成
-- [x] Phase 1：本机 Codex CLI 真并行 Worker（`worker_discovery.py`、`attempt_sandbox.py`、`codex_worker.py`），Windows Job Object 进程树强杀、传递上游产物覆盖、实时观测 `observedModel`/`observedEffort`/`workerPid`/`workerBirth`。
+- [x] Phase 1：本机 Codex CLI 真并行 Worker（`worker_discovery.py`、`attempt_sandbox.py`、`codex_worker.py`），独立 `CODEX_HOME` 零 MCP/零插件/零云端 apps 隔离、Windows Job Object 进程树强杀、传递上游产物覆盖与实时模型/强度/PID 观测。
 - [x] Phase 2：多模型 API Agentic Loop 并行 Worker（`agent_worker.py`），沙箱 5 工具受限执行、白名单写权、逐轮预算硬刹车、多轮上下文压缩与非阻塞 HTTP 实时取消。
-- [x] Phase 3：统一显示真实模型型号、推理强度与对应龙/鲸鱼模型头像（双宿主一致、卡片保持 `212×128` / `147px`），同步 `.mcp.json`、`windows/install.py` 与 `windows/pack/dsh/index.js`。
-- [x] 两轮红队安全清零（#1–#9）：子 Codex 独立隔离 `CODEX_HOME`（实测 `mcp_tools: []` 零本地 MCP、零云端 apps、零插件、不污染全局 `config.toml`）、沙箱正文凭据扫描 + 文件数/体积硬上限、外部 API 快照后缀白名单与降级拒绝、DSH 活跃运行会话免受 LRU 误杀、`guard_tests` 锁定观察者 `maxTurns`/`timeoutSeconds`。
-- [x] 103 项 Python 测试 + 6 组 Node/Chrome 回归全绿，真实 Codex + Chrome 3 节点并行实战与交付代码执行全部通过。
+- [x] Phase 3：双宿主（Codex / DSH）与离线包环境变量全量对齐、蓝色主按钮恢复、可爱云狐插件图标与模型家族头像展示。
+- [x] 全量验证：103 项 Python 测试 + 6 组 Node/Chrome 回归全绿；真实 Codex 3 节点并行、真实 DSH + 4 路跨 Harness 混排并行、Codex+DSH 双宿主共享 WAL 账本 4 进程并发与跨进程 `hold` 实测全通过。
 
-## 下一步
-- 按需继续 DSH 端真实交互截图测试，或合入 `main` 发布 `v1.1.0`。
+## 后续计划
+- 发布 `v1.1.0` 后推进第二批 4 项 P1 + 2 项 P2 深度加固修复（`v1.1.1`）。

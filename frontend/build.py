@@ -14,5 +14,5 @@ for args in [['node_modules/typescript/bin/tsc','--noEmit'],['node_modules/vite/
     print('node',*args,flush=True)
     subprocess.run(['node',*args],cwd=p,check=True)
 html=(p/'panel.html').read_text('utf8')
-assert 'taskflow_panel' in html and 'ui/initialize' in html and '1.0.0-rc.29' in html
+assert 'taskflow_panel' in html and 'ui/initialize' in html and '1.1.0' in html
 P('p1/codex/plugins/taskflow/src/board.html').write_bytes(html.encode())
