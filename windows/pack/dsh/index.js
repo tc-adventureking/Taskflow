@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto'
 function localReview(plan){
  const nodes=plan?.nodes
  if(!Array.isArray(nodes)||!nodes.length)return null
- if(Object.keys(plan).some(k=>!['nodes','confirm','managerReason'].includes(k)))return null
+ if(Object.keys(plan).some(k=>!['nodes','confirm','managerReason','required','tests','minTests'].includes(k)))return null
  const fields=new Set(['id','needs','seconds','who','kind','files','read','action','task'])
  if(nodes.every(n=>n.who==='manager'&&!n.files?.length&&!n.read?.length&&
     Object.keys(n).every(k=>fields.has(k))&&(n.action==null||typeof n.action==='number'||typeof n.action==='boolean')&&
@@ -223,6 +223,8 @@ export function apply(ctx){
  }
  for(const t of load('tools.json')){
     if(t.name==='taskflow_panel')continue
+    const gate=['taskflow_pm_start','taskflow_pm_propose','taskflow_revise','taskflow_pm_context'].includes(t.name)
+       ?' 交付必须有 plan.required 和 plan.tests。用 checks 的 expr 读取每个 file:相对路径和无文件终点节点 ID 对照 expected，或运行受信套件。缺测时修订。':''
     let parameters=t.inputSchema
     if(t.name==='taskflow_pm_propose'||t.name==='taskflow_revise'){
        const edit=t.name==='taskflow_revise'
@@ -233,10 +235,10 @@ export function apply(ctx){
           who:{type:'string',enum:['manager','worker']},files:{type:'array',items:{type:'string'}},
           read:{type:'array',items:{type:'string'}},...item.properties
        }}
-       const graph={...plan,required:['nodes'],properties:{...plan.properties,nodes:{type:'array',minItems:1,items:node}}}
+       const graph={...plan,required:['nodes'],properties:{...plan.properties,required:{type:'array',items:{type:'string'}},tests:{type:'array',items:{type:'object'}},nodes:{type:'array',minItems:1,items:node}}}
        parameters={type:'object',required:edit?['id','v','plan']:['plan'],properties:edit?{id,v,plan:graph,rebase,confirm:{type:'boolean'}}:{plan:graph,confirm:{type:'boolean'}}}
     }
-    ctx.tools.register({name:t.name,description:descriptions[t.name]??t.description,parameters,host:'independent',timeoutMs:t.name==='taskflow_delivery'?495000:65000,
+    ctx.tools.register({name:t.name,description:(descriptions[t.name]??t.description)+gate,parameters,host:'independent',timeoutMs:t.name==='taskflow_delivery'?495000:65000,
        output:{schema:{type:'string'},render:(_,text)=>[{type:'text',text}]},
        async execute(args,exec){
           const s=exec.agent?.session

@@ -2,6 +2,20 @@ window.__ModuleLoader__.load({id:'dsh-taskflow-local',factory(require){
  const React=require('react'),h=React.createElement,id='taskflow-local'
  function apply(ctx){
    // Check only the visible session. No Python process or ledger read on watch.
+   const prefKey='taskflow-local.appearance.v1'
+   let appearance='auto'
+   try{
+     const saved=window.localStorage.getItem(prefKey)
+     if(saved==='light'||saved==='dark')appearance=saved
+   }catch{}
+   function hostTheme(){
+     const value=ctx.get?.('theme')?.getTheme?.()?.active?.colorScheme
+     if(value==='dark'||value==='light')return value
+     if(typeof document==='undefined')return null
+     const scheme=getComputedStyle(document.documentElement).colorScheme
+     if(scheme==='dark'||scheme==='light')return scheme
+     return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches?'dark':'light'
+   }
    const focus=new Map(), listeners=new Set()
    ctx.effect(()=>{
      if(typeof ctx.sidebarRight.openTab!=='function')return ()=>{}
@@ -55,7 +69,7 @@ window.__ModuleLoader__.load({id:'dsh-taskflow-local',factory(require){
        setIssue('')
        let selection,usage,offModel,offUsage,initialized=false
        function context(){
-          const theme=ctx.get?.('theme')?.getTheme()?.active?.colorScheme
+          const theme=hostTheme()
           const model=selection?.getSnapshot()?.lastUsed?.model
           const snapshot=usage?.getSnapshot()
           const keys=['uncachedInputTokens','outputTokens','cacheReadTokens','cacheWriteTokens']
@@ -96,7 +110,16 @@ window.__ModuleLoader__.load({id:'dsh-taskflow-local',factory(require){
        const offBinding=ctx.get?.('sessions')?.retainInfo?.(tid)?.subscribe(bind)
        bind()
        const receive=async e=>{
-          if(!same()||e.source!==frame.current?.contentWindow||!e.data?.id)return
+          if(!same()||!frame.current?.contentWindow||e.source!==frame.current.contentWindow)return
+          if(e.data?.method==='taskflow/appearance'){
+             const next=e.data.params?.value
+             if(['auto','dark','light'].includes(next)){
+                appearance=next
+                try{window.localStorage.setItem(prefKey,next)}catch{}
+             }
+             return
+          }
+          if(!e.data?.id)return
           const {id,method,params}=e.data
           try{
              let result={}
@@ -111,7 +134,9 @@ window.__ModuleLoader__.load({id:'dsh-taskflow-local',factory(require){
           }catch(err){if(same())e.source.postMessage({jsonrpc:'2.0',id,error:{message:err.message}},'*')}
        }
        window.addEventListener('message',receive)
-       api(null).then(x=>{if (same() && frame.current) {setIssue('');frame.current.srcdoc=x.html.replace('<head>','<head><meta name="taskflow-dsh">')}}).catch(err=>{if(same())setIssue(err.message)})
+       api(null).then(x=>{if (same() && frame.current) {setIssue('');const theme=hostTheme()
+          const meta='<meta name="taskflow-dsh">'+(theme?'<meta name="taskflow-host-theme" content="'+theme+'">':'')+(appearance!=='auto'?'<meta name="taskflow-appearance" content="'+appearance+'">':'')
+          frame.current.srcdoc=x.html.replace('<head>','<head>'+meta)}}).catch(err=>{if(same())setIssue(err.message)})
        return ()=>{listeners.delete(reopen);controller.abort();offTheme?.();offBinding?.();offModel?.();offUsage?.();window.removeEventListener('message',receive)}
      },[tid, attempt])
      return h(React.Fragment,null,

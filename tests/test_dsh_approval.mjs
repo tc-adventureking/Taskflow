@@ -89,6 +89,20 @@ try{
  assert.equal(auto.autoReview.source,'rules')
  const revised=await call('revise',{id:auto.id,v:auto.v,plan})
  assert.equal(revised.phase,'running')
+ const joint={...plan,required:['sum'],tests:[{id:'sum',checks:[{
+   expr:{op:'add',args:[{op:'read',key:'a'},{op:'read',key:'b'}]},expected:2
+ }]}]}
+ const integrated=await call('pm_propose',{plan:joint})
+ assert.equal(integrated.autoReview.source,'rules')
+ let final
+ for(let i=0;i<60;i++){
+    final=await call('status',{id:integrated.id})
+    if(final.phase!=='running')break
+    await new Promise(resolve=>setTimeout(resolve,50))
+ }
+ assert.equal(final.phase,'review')
+ assert.equal(final.checks[0].ok,true)
+ assert.equal((await call('merge',{id:final.id,v:final.v,revision:final.revision})).phase,'delivered')
  const complex={nodes:[plan.nodes[0],{id:'review',who:'manager',seconds:1,task:'inspect',needs:['a']}]}
  const missing=await call('pm_propose',{plan:complex})
  assert.equal(missing.phase,'running')

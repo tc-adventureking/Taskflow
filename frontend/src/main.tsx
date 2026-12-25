@@ -576,12 +576,20 @@ function App(){
  const [rows,list]=useState<Entry[]>([]),[data,display]=useState<{s:State,w:Writer}|null>(null)
  const [error,warn]=useState(''),[ready,setReady]=useState(false),[session,watch]=useState(false)
  const [hostContext,setHostContext]=useState<HostContext>({})
- const [appearance,setAppearance]=useState<'auto'|'light'|'dark'>('auto')
+ const [appearance,setAppearance]=useState<'auto'|'light'|'dark'>(()=>{
+   const value=document.querySelector<HTMLMetaElement>('meta[name=taskflow-appearance]')?.content
+   return value==='light'||value==='dark'?value:'auto'
+ })
+ const changeAppearance=()=>{
+   const value=appearance==='auto'?'light':appearance==='light'?'dark':'auto'
+   setAppearance(value)
+   if(host==='DSH')parent.postMessage({method:'taskflow/appearance',params:{value}},'*')
+ }
  const themeLabel={auto:'跟随宿主',light:'浅色',dark:'深色'}
  React.useLayoutEffect(()=>{
    const media=matchMedia('(prefers-color-scheme: dark)')
    const sync=()=>{document.documentElement.dataset.taskflowTheme=appearance==='auto'?
-     hostContext.theme||(media.matches?'dark':'light'):appearance}
+     hostContext.theme||document.querySelector<HTMLMetaElement>('meta[name=taskflow-host-theme]')?.content||(media.matches?'dark':'light'):appearance}
    sync()
    media.addEventListener('change',sync)
    return ()=>media.removeEventListener('change',sync)
@@ -639,7 +647,7 @@ function App(){
  <button className="native-pm" aria-pressed={session} onClick={()=>watch(!session)}><MessageCircle size={14}/>当前会话</button>
  <div className="grow"/>
  <button type="button" className="appearance" title={'主题：'+themeLabel[appearance]+'；点击切换'} aria-label={'主题：'+themeLabel[appearance]+'；点击切换'}
-   onClick={()=>setAppearance(appearance==='auto'?'light':appearance==='light'?'dark':'auto')}><SunMoon size={14}/></button>
+   onClick={changeAppearance}><SunMoon size={14}/></button>
  <button title="刷新" onClick={()=>{warn('');void refresh(selected.current)}}><RefreshCw/></button>
  <select aria-label="选择运行或草稿" disabled={loading} value={fresh?'new':s?.id||''} onChange={e=>{
     const id=e.target.value;watch(false);warn('');create(id==='new')
@@ -789,7 +797,7 @@ function Board({s,w,error,warn,refresh,cancel,loading,sessionModel,nativeUsage}:
  <p>SHA-256 · {s.done[x.id].sha}</p></>}</section>)}
  {tab==='用量'&&<><h3>按尝试上报 · 缺失项未知</h3><pre>{json(s.usage.filter(x=>attempts.some(a=>a.id===x.attempt)))}</pre><h3>运行总计</h3><pre>{json(s.meter)}</pre></>}
  {tab==='验收'&&<>{phase==='preview'&&<Inspection key={s.revision} s={s} refresh={refresh} warn={warn}/>}<h3>节点检查</h3><pre>{json(attempts.map(a=>({attempt:a.id,error:a.error,checks:a.checks})))}</pre>
- <h3>集成验收</h3><pre>{json({required:p.required,checks:s.checks,observation:s.observation,revision:s.revision,concerns:s.concerns})}</pre></>}
+ <h3>最终集成测试</h3>{s.integrationGap&&<p className="err">交付前请修订计划，补齐必测项。{s.integrationGap}</p>}<pre>{json({error:s.error,required:p.required,checks:s.checks,observation:s.observation,revision:s.revision,concerns:s.concerns})}</pre></>}
  {tab==='记录'&&<pre>{json(attempts)}</pre>}
  {tab==='事件'&&s.events.slice().reverse().map((x,i)=><article key={i}><small>{clock(x.at)} · v{x.v}</small><p>{x.event} {x.node}</p><details><summary>详情</summary><pre>{json(x)}</pre></details></article>)}
  </div></>}</aside></main>
