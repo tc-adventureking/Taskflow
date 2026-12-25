@@ -609,7 +609,7 @@ class Engine:
                                         us=self.get(udb,key)
                                         if us['active'].get(n['id'],{}).get('id')!=a['id']:return
                                         row=next(x for x in us['attempts'] if x['id']==a['id'])
-                                        for rk in ('pid','observedModel','observedEffort'):
+                                        for rk in ('pid','observedModel','observedEffort','threadId','turnId'):
                                             if rk in info:row[rk]=info[rk]
                                         if 'pid' in info:us['active'][n['id']]['workerPid']=info['pid']
                                         if info.get('workerBirth') is not None:us['active'][n['id']]['workerBirth']=info['workerBirth']
@@ -673,7 +673,7 @@ class Engine:
             del s['active'][i]
             record=next(x for x in s['attempts'] if x['id']==a['id'])
             record.update(end=clock(),pid=result.get('pid',record.get('pid')))
-            for rk in ('observedModel','observedEffort'):
+            for rk in ('observedModel','observedEffort','threadId','turnId'):
                 if result.get(rk):record[rk]=result[rk]
             if n.get('provider') and result.get('notSent'):record['notSent']=True
             if result.get('message'):s['mail'].append(dict(id=len(s['mail'])+1,sender=i,to='manager',text=result['message'],at=clock(),v=s['v']))

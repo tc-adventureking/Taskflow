@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import threading
 import time
 
 import attempt_sandbox as sandbox
@@ -45,7 +46,7 @@ def _drain(kernel, handle):
 
 
 def _build_command(exe, directory, node):
-    args = [str(exe), 'exec', '--ephemeral', '--approve-for-me', '-C', str(directory)]
+    args = [str(exe), 'exec', '--ephemeral', '--approve-for-me', '--json', '-C', str(directory)]
     if node.get('model'):
         args.extend(['-m', node['model']])
     if node.get('effort'):
@@ -89,7 +90,62 @@ def _parse_banner(text):
     return out
 
 
-def _execute(args, directory, env, streams, cancel, timeout, result, err_path=None, on_update=None):
+def _consume_event(ev, state, reported, emit):
+    etype = ev.get('type')
+    if not isinstance(etype, str):
+        return False
+    state['jsonl'] = True
+    delta = {}
+    if etype == 'thread.started' and isinstance(ev.get('thread_id'), str) and ev['thread_id']:
+        tid = ev['thread_id'][:128]
+        state['threadId'] = tid
+        delta['threadId'] = tid
+    elif etype == 'turn.started':
+        state['turns'] += 1
+        tid = ev.get('turn_id')
+        turn_id = tid[:128] if isinstance(tid, str) and tid else f"turn-{state['turns']}"
+        state['turnId'] = turn_id
+        delta['turnId'] = turn_id
+    elif etype == 'item.completed':
+        item = ev.get('item')
+        if isinstance(item, dict):
+            itype = item.get('type')
+            if itype == 'agent_message' and isinstance(item.get('text'), str):
+                state['lastMessage'] = item['text']
+            elif itype in ('command_execution', 'file_change', 'tool_call', 'mcp_tool_call', 'web_search'):
+                state['toolCalls'] += 1
+    elif etype == 'turn.completed':
+        tid = ev.get('turn_id')
+        if isinstance(tid, str) and tid:
+            state['turnId'] = tid[:128]
+            delta['turnId'] = state['turnId']
+        u = ev.get('usage')
+        if isinstance(u, dict):
+            inp = u.get('input_tokens')
+            cached = u.get('cached_input_tokens')
+            out = u.get('output_tokens')
+            if type(inp) is int and 0 <= inp < 10**14:
+                state['usage']['input'] = state['usage'].get('input', 0) + inp
+            if type(cached) is int and 0 <= cached < 10**14:
+                state['usage']['cached'] = state['usage'].get('cached', 0) + cached
+            if type(out) is int and 0 <= out < 10**14:
+                state['usage']['output'] = state['usage'].get('output', 0) + out
+    elif etype in ('error', 'turn.failed'):
+        msg = ev.get('message') or (ev.get('error', {}) if isinstance(ev.get('error'), dict) else {}).get('message')
+        if isinstance(msg, str) and msg:
+            state['eventError'] = msg[:512]
+    for field, key in (('model', 'observedModel'), ('effort', 'observedEffort')):
+        val = ev.get(field)
+        if isinstance(val, str) and 0 < len(val) <= 128 and re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_./:+-]*', val):
+            if reported.get(key) != val:
+                delta[key] = val
+    if delta:
+        reported.update(delta)
+        emit(dict(reported))
+    return True
+
+
+def _execute(args, directory, env, inp, err, cancel, timeout, result, initial_meta=None, on_update=None):
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     kernel.CreateJobObjectW.restype = w.HANDLE
     handle = w.HANDLE(kernel.CreateJobObjectW(None, None))
@@ -97,14 +153,24 @@ def _execute(args, directory, env, streams, cancel, timeout, result, err_path=No
         raise ctypes.WinError(ctypes.get_last_error())
     proc = None
     assigned = False
+    reader = None
+    state = dict(jsonl=False, turns=0, toolCalls=0, usage={}, raw=[], rawBytes=0, overflow=False, lastMessage='')
+
+    def emit(payload):
+        if on_update:
+            try:
+                on_update(payload)
+            except Exception:
+                pass
+
     try:
         limits = _Limits(flags=0x2000)
         if not kernel.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
             raise ctypes.WinError(ctypes.get_last_error())
         need(not cancel.is_set(), 'cancelled')
         # CREATE_SUSPENDED closes the spawn-to-assignment escape window.
-        proc = subprocess.Popen(args, cwd=directory, env=env, stdin=streams[0],
-                                stdout=streams[1], stderr=streams[2],
+        proc = subprocess.Popen(args, cwd=directory, env=env, stdin=inp,
+                                stdout=subprocess.PIPE, stderr=err,
                                 creationflags=subprocess.CREATE_NO_WINDOW | 0x4)
         result['pid'] = proc.pid
         process = w.HANDLE(int(proc._handle))
@@ -115,34 +181,45 @@ def _execute(args, directory, env, streams, cancel, timeout, result, err_path=No
             raise OSError('resume')
         result.pop('notSent')
         reported = dict(pid=proc.pid, workerBirth=leases.birth(proc.pid))
-        if on_update:
+        if initial_meta:
+            reported.update({k: v for k, v in initial_meta.items() if v})
+        emit(dict(reported))
+
+        def read_stdout():
             try:
-                on_update(dict(reported))
-            except Exception:
+                for raw_line in proc.stdout:
+                    text = raw_line.decode('utf8', 'replace').strip()
+                    if not text:
+                        continue
+                    consumed = False
+                    if text.startswith('{'):
+                        try:
+                            ev = json.loads(text)
+                            if isinstance(ev, dict) and isinstance(ev.get('type'), str):
+                                consumed = _consume_event(ev, state, reported, emit)
+                        except ValueError:
+                            consumed = False
+                    if not consumed:
+                        state['rawBytes'] += len(raw_line)
+                        if state['rawBytes'] > 4_000_000:
+                            state['overflow'] = True
+                        else:
+                            state['raw'].append(text)
+            except OSError:
                 pass
+
+        reader = threading.Thread(target=read_stdout, daemon=True)
+        reader.start()
         deadline = time.monotonic() + timeout
         while proc.poll() is None:
-            if on_update and err_path is not None and ('observedModel' not in reported or 'observedEffort' not in reported):
-                try:
-                    # Open an independent read-only handle so polling never moves
-                    # the child process's shared stderr write offset.
-                    with err_path.open('rb') as reader:
-                        head = reader.read(4096).decode('utf8', 'replace')
-                    parsed = _parse_banner(head)
-                    delta = {k: v for k, v in parsed.items() if reported.get(k) != v}
-                    if delta:
-                        reported.update(delta)
-                        result.update(delta)
-                        try:
-                            on_update(dict(reported))
-                        except Exception:
-                            pass
-                except OSError:
-                    pass
             remaining = deadline - time.monotonic()
             need(remaining > 0, 'timeout')
-            need(not cancel.wait(min(.1, remaining)), 'cancelled')
-        return proc.returncode
+            need(not cancel.wait(min(.05, remaining)), 'cancelled')
+        reader.join(2)
+        for k in ('observedModel', 'observedEffort', 'threadId', 'turnId'):
+            if k in reported:
+                result[k] = reported[k]
+        return proc.returncode, state
     finally:
         try:
             if assigned:
@@ -153,6 +230,13 @@ def _execute(args, directory, env, streams, cancel, timeout, result, err_path=No
                 if proc.poll() is None:
                     proc.kill()
                 proc.wait()
+                if proc.stdout is not None:
+                    try:
+                        proc.stdout.close()
+                    except OSError:
+                        pass
+            if reader is not None:
+                reader.join(1)
 
 
 def run_codex_task(root, store, run_id, attempt_id, node, job, upstream_files, cancel_event, on_update=None):
@@ -190,35 +274,68 @@ def run_codex_task(root, store, run_id, attempt_id, node, job, upstream_files, c
                   '\nUpstream and references: ' + dump(job.get('data', {}))[:16000] +
                   '\nUpstream files: ' + dump(list(upstream_files)) +
                   '\nMessages: ' + dump(job.get('mail', [])))
+        default_model, default_effort = worker_discovery._codex_defaults()
+        initial_meta = dict(
+            observedModel=node.get('model') or default_model,
+            observedEffort=node.get('effort') or default_effort,
+        )
         args = _build_command(exe, directory, node)
         err_path = temp / 'stderr.log'
-        with (tempfile.TemporaryFile(dir=temp) as inp, tempfile.TemporaryFile(dir=temp) as out,
-              err_path.open('wb') as err):
+        with tempfile.TemporaryFile(dir=temp) as inp, err_path.open('wb') as err:
             inp.write(prompt.encode())
             inp.seek(0)
-            code = _execute(args, directory, env, (inp, out, err), cancel_event,
-                            node.get('timeoutSeconds', 300), result, err_path=err_path, on_update=on_update)
-            meta['exitCode'] = code
-            out.seek(0)
-            summary = out.read(4_000_001)
+            code, state = _execute(args, directory, env, inp, err, cancel_event,
+                                   node.get('timeoutSeconds', 300), result,
+                                   initial_meta=initial_meta, on_update=on_update)
+        meta['exitCode'] = code
         with err_path.open('rb') as reader:
             head = reader.read(4096).decode('utf8', 'replace')
-            result.update(_parse_banner(head))
+            banner = _parse_banner(head)
+            for k, v in banner.items():
+                result[k] = v
             reader.seek(max(0, reader.seek(0, 2) - 4096))
             diagnostic = reader.read().decode('utf8', 'replace').strip()
-        tokens = re.search(r'tokens used\s+([\d,]+)', diagnostic)
-        if tokens:
-            meta['tokensUsed'] = int(tokens[1].replace(',', ''))
-        if 'notSent' not in result:
-            usage = dict(requests=1)
-            if 'tokensUsed' in meta:
-                usage['total'] = meta['tokensUsed']
-            result['usage'] = usage
+        if state['jsonl']:
+            if state.get('threadId'):
+                meta['threadId'] = state['threadId']
+            if state.get('turnId'):
+                meta['turnId'] = state['turnId']
+            if state['turns']:
+                meta['turns'] = state['turns']
+            if state['toolCalls']:
+                meta['toolCalls'] = state['toolCalls']
+        u = state['usage']
+        if 'input' in u or 'output' in u:
+            usage = dict(requests=max(1, state['turns']))
+            if 'input' in u:
+                usage['input'] = u['input']
+            if 'cached' in u and ('input' not in u or u['cached'] <= u['input']):
+                usage['cached'] = u['cached']
+            if 'output' in u:
+                usage['output'] = u['output']
+            if 'input' in u and 'output' in u:
+                usage['total'] = u['input'] + u['output']
+                meta['tokensUsed'] = usage['total']
+            if 'notSent' not in result:
+                result['usage'] = usage
+        else:
+            tokens = re.search(r'tokens used\s+([\d,]+)', diagnostic)
+            if tokens:
+                meta['tokensUsed'] = int(tokens[1].replace(',', ''))
+            if 'notSent' not in result:
+                usage = dict(requests=max(1, state['turns']))
+                if 'tokensUsed' in meta:
+                    usage['total'] = meta['tokensUsed']
+                result['usage'] = usage
         if code:
-            meta['diagnostic'] = diagnostic[-512:]
+            meta['diagnostic'] = (state.get('eventError') or diagnostic)[-512:]
             return dict(result, error='codex_exit')
-        need(len(summary) <= 4_000_000, 'size')
-        summary = summary.decode('utf8', 'replace').strip()
+        if state['jsonl']:
+            summary = state['lastMessage'].strip()
+            need(len(summary.encode('utf8')) <= 4_000_000, 'size')
+        else:
+            need(not state['overflow'], 'size')
+            summary = '\n'.join(state['raw']).strip()
         files, meta['ignoredChanges'] = sandbox.collect_outputs(directory, paths, baseline)
         value = files
         if not paths:

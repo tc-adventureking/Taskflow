@@ -33,6 +33,15 @@ elif task=='grandchild':
     Path('c').write_text(Path('a').read_text()+Path('b').read_text()+'C')
 elif task=='read':
     print('{"ok":true}')
+elif task=='jsonl_stream':
+    import json
+    print(json.dumps({"type":"thread.started","thread_id":"thr-live-001"}), flush=True)
+    print(json.dumps({"type":"turn.started","turn_id":"turn-live-01"}), flush=True)
+    time.sleep(0.15)
+    print(json.dumps({"type":"item.completed","item":{"id":"i0","type":"command_execution"}}), flush=True)
+    print(json.dumps({"type":"item.completed","item":{"id":"i1","type":"agent_message","text":json.dumps({"ok": True, "from": "jsonl"})}}), flush=True)
+    print(json.dumps({"type":"turn.completed","turn_id":"turn-live-01","usage":{"input_tokens":1200,"cached_input_tokens":400,"output_tokens":30}}), flush=True)
+    Path(sys.argv[3]).write_text('J')
 elif task=='stderr_stream':
     print('model: gpt-6.3-astra\\nreasoning effort: low', file=sys.stderr, flush=True)
     time.sleep(0.25)
@@ -220,7 +229,25 @@ class Test(unittest.TestCase):
         self.assertEqual(res['observedModel'],'gpt-6.3-astra')
         self.assertEqual(res['observedEffort'],'low')
         self.assertEqual(res['workerMeta']['tokensUsed'],4321)
-        self.assertTrue(any('observedModel' in x for x in seen))
+        self.assertTrue(any('pid' in x for x in seen))
+
+    def test_jsonl_event_stream_and_usage(self):
+        self.mock()
+        seen=[]
+        res=codex_worker.run_codex_task(
+            self.root,self.store,'r_js','a_js',dict(node('a','jsonl_stream'),files=[]),
+            dict(data={},contract={},mail=[]),{},threading.Event(),on_update=seen.append)
+        self.assertNotIn('error',res)
+        self.assertEqual(res['threadId'],'thr-live-001')
+        self.assertEqual(res['turnId'],'turn-live-01')
+        self.assertEqual(res['value'],{'ok':True,'from':'jsonl'})
+        self.assertEqual(res['usage'],dict(requests=1,input=1200,cached=400,output=30,total=1230))
+        self.assertEqual(res['workerMeta']['threadId'],'thr-live-001')
+        self.assertEqual(res['workerMeta']['turnId'],'turn-live-01')
+        self.assertEqual(res['workerMeta']['turns'],1)
+        self.assertEqual(res['workerMeta']['toolCalls'],1)
+        self.assertTrue(any(x.get('threadId')=='thr-live-001' for x in seen))
+        self.assertTrue(any(x.get('turnId')=='turn-live-01' for x in seen))
 
     def test_orphan_codex_home_sweep(self):
         orphan=self.store/'dead_run'/'dead_ticket'/'codex-home'
@@ -337,7 +364,7 @@ class Test(unittest.TestCase):
 
     def test_command(self):
         args=codex_worker._build_command('codex.exe',self.root,node(model='example',effort='high'))
-        self.assertEqual(args,['codex.exe','exec','--ephemeral','--approve-for-me','-C',
+        self.assertEqual(args,['codex.exe','exec','--ephemeral','--approve-for-me','--json','-C',
                                str(self.root),'-m','example','--effort','high','-'])
 
     def test_timeout(self):
