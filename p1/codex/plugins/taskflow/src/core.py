@@ -60,14 +60,19 @@ def snapshot(root,p):
             need(not n.get('tools'),'tool_scope')
         if 'checkout' in n:references.mounts(p,n)
         for key in n.get('read',[]):
-            if n.get('provider')=='agent':
+            if n.get('provider') in ('codex','agent'):
                 need(not any(attempt_sandbox._sensitive(part) for part in p['refs'][key]['path'].split('/')),'sensitive')
             if isinstance(refs[key],dict):need(n.get('checkout') is True,'asset_scope')
         if 'workspace' in n:workspace.validate(p,n)
         elif 'action' not in n and not n.get('provider'):need(n.get('who')=='manager','missing_action')
         for key in n.get('files',[]):
             need(key.casefold() not in {x.casefold() for x in outputs},'owner')
-            outputs[key]=current(clean(root,key))
+            if n.get('provider') in ('codex','agent'):
+                path=attempt_sandbox.validate_scope_path(root,key)
+                content=current(path)
+                if content is not None:need(not attempt_sandbox._contains_secret(path,content.encode('utf8')),'sensitive')
+                outputs[key]=content
+            else:outputs[key]=current(clean(root,key))
     for x in outputs:
         need(not any(y.casefold().startswith(x.casefold()+'/') for y in outputs),'owner')
     validate_plan(p)
@@ -128,6 +133,7 @@ def makejob(s,n):
     if n.get('read'):
         job['bindings']=bindings(s['plan'],s['refs'],n['read'])
     if n.get('provider') in ('codex','agent'):
+        job['outputBases']={key:s['base'][key] for key in n.get('files',[])}
         job['refFiles']={s['plan']['refs'][k]['path']:s['refs'][k] for k in n.get('read',[])
                          if references.coordinates(s['plan']['refs'][k]) is None}
     if 'workspace' in n:

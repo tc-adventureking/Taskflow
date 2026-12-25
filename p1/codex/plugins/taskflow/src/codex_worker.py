@@ -46,7 +46,7 @@ def _drain(kernel, handle):
 
 
 def _build_command(exe, directory, node):
-    args = [str(exe), 'exec', '--ephemeral', '--approve-for-me', '--json', '-C', str(directory)]
+    args = [str(exe), 'exec', '--ephemeral', '--approve-for-me', '--skip-git-repo-check', '--json', '-C', str(directory)]
     if node.get('model'):
         args.extend(['-m', node['model']])
     if node.get('effort'):
@@ -251,14 +251,10 @@ def run_codex_task(root, store, run_id, attempt_id, node, job, upstream_files, c
     result = dict(workerMeta=meta, notSent=True)
     try:
         need(not cancel_event.is_set(), 'cancelled')
-        skipped = []
-        unreadable = []
         baseline = sandbox.prepare_sandbox(root, directory, upstream_files, job.get('refFiles'),
-                                           skipped_sensitive=skipped, skipped_unreadable=unreadable)
-        if skipped:
-            meta['skippedSensitive'] = skipped
-        if unreadable:
-            meta['skippedUnreadable'] = unreadable
+                                           declared_files=node.get('files', []),
+                                           output_bases=job.get('outputBases'))
+        meta['sandboxFiles'] = len(baseline)
         temp.mkdir()
         _prepare_codex_home(codex_home)
         allowed = ('SYSTEMROOT WINDIR SYSTEMDRIVE COMSPEC PATHEXT PROGRAMFILES PROGRAMFILES(X86) '

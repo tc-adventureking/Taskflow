@@ -1,6 +1,6 @@
 # TaskFlow for Codex
 
-Windows 11 x64 · Python 3.13+ · [Setup and workspace binding](https://github.com/tc-adventureking/Taskflow/blob/v1.1.0/README.en.md#codex)
+Windows 11 x64 · Python 3.13+ · [Setup and workspace binding](https://github.com/tc-adventureking/Taskflow/blob/v1.1.1/README.en.md#codex)
 
 Before launching Codex, set TASKFLOW_WORKSPACE to the absolute path of the project you intend to authorize. Requests need a host thread ID. Without an execution context, use the skill for planning only.
 

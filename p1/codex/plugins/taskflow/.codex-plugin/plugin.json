@@ -1,6 +1,6 @@
 {
   "name": "taskflow",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Task graphs with approvals, dependency scheduling, review and delivery for Windows x64. Requires Python 3.13+ and TASKFLOW_WORKSPACE.",
   "author": {
     "name": "tc-adventureking",
