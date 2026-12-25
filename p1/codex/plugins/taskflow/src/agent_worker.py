@@ -225,9 +225,10 @@ def _request(url, headers, body, timeout, usage, cancel_event):
 
 
 def run_agent_task(root, store, run_id, attempt_id, node, job, upstream_files, cancel_event,
-                   budget_limit=None):
+                   budget_limit=None, on_update=None):
     directory = store / run_id / attempt_id / 'sandbox'
     paths = node.get('files', [])
+    thread_id = None
     owned = False
     meta = dict(turns=0, toolCalls=0, blockedWrites=[], ignoredChanges=[])
     usage = dict(requests=0)
@@ -266,9 +267,20 @@ def run_agent_task(root, store, run_id, attempt_id, node, job, upstream_files, c
         body = dict(model=node['model'], tools=TOOLS, messages=messages)
         if node.get('effort'):
             body['reasoning_effort'] = node['effort']
+        if os.getenv('TF_DSH_SESSION') == '1' and url.hostname == '127.0.0.1' and url.path == '/worker':
+            request = dict(op='open', model=node['model'], node=node.get('id', attempt_id), task=node['task'])
+            reply, error = _request(url, headers, dump(request).encode(), check(), dict(requests=0), cancel_event)
+            need(not error and isinstance(reply.get('threadId'), str) and reply['threadId'], 'dsh_session_unavailable')
+            thread_id = reply['threadId']
+            body['threadId'] = thread_id
+            result.update(threadId=thread_id, turnId='1')
+            if on_update:
+                on_update(dict(threadId=thread_id, turnId='1'))
         priced = True
         summary = None
         for _ in range(node.get('maxTurns', 12)):
+            if thread_id:
+                body['step'] = usage['requests'] + 1
             _compact_messages(messages)
             encoded = dump(body).encode()
             data, error = _request(url, headers, encoded, check(), usage, cancel_event)
@@ -289,7 +301,10 @@ def run_agent_task(root, store, run_id, attempt_id, node, job, upstream_files, c
                 need(choice.get('finish_reason') == 'stop' and isinstance(summary, str), 'invalid_generation')
                 break
             need(isinstance(calls, list) and len(calls) <= 128, 'invalid_generation')
-            messages.append(dict(role='assistant', content=message.get('content'), tool_calls=calls))
+            reply = dict(role='assistant', content=message.get('content'), tool_calls=calls)
+            if url.hostname == '127.0.0.1' and url.path == '/worker' and 'dsh' in message:
+                reply['dsh'] = message['dsh']
+            messages.append(reply)
             for call in calls:
                 check()
                 meta['toolCalls'] += 1
@@ -326,6 +341,14 @@ def run_agent_task(root, store, run_id, attempt_id, node, job, upstream_files, c
     except (AttributeError, KeyError, IndexError, TypeError, ValueError, RecursionError):
         result['error'] = 'invalid_generation'
     finally:
+        if thread_id:
+            try:
+                close = dict(op='close', threadId=thread_id, model=node['model'], ok='value' in result)
+                _, error = _request(url, headers, dump(close).encode(), 5, dict(requests=0), threading.Event())
+                if error:
+                    meta['sessionCloseError'] = error
+            except (Refusal, OSError):
+                meta['sessionCloseError'] = 'session_close_failed'
         if owned:
             sandbox.cleanup_sandbox(directory)
     meta['turns'] = usage['requests']

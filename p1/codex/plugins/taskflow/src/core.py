@@ -608,18 +608,19 @@ class Engine:
                         with self._cancel_lock:self._cancels[a['id']]=cancel
                         try:
                             args=(self.root,self.store,key,a['id'],n,job,upstream,cancel)
-                            if n['provider']=='agent':result=agent_worker.run_agent_task(*args,budget_limit=remaining)
+                            def report(info):
+                                with self.tx() as udb:
+                                    us=self.get(udb,key)
+                                    if us['active'].get(n['id'],{}).get('id')!=a['id']:return
+                                    row=next(x for x in us['attempts'] if x['id']==a['id'])
+                                    for rk in ('pid','observedModel','observedEffort','threadId','turnId'):
+                                        if rk in info:row[rk]=info[rk]
+                                    if 'pid' in info:us['active'][n['id']]['workerPid']=info['pid']
+                                    if info.get('workerBirth') is not None:us['active'][n['id']]['workerBirth']=info['workerBirth']
+                                    self.save(udb,us)
+                            if n['provider']=='agent':
+                                result=agent_worker.run_agent_task(*args,budget_limit=remaining,on_update=report)
                             else:
-                                def report(info):
-                                    with self.tx() as udb:
-                                        us=self.get(udb,key)
-                                        if us['active'].get(n['id'],{}).get('id')!=a['id']:return
-                                        row=next(x for x in us['attempts'] if x['id']==a['id'])
-                                        for rk in ('pid','observedModel','observedEffort','threadId','turnId'):
-                                            if rk in info:row[rk]=info[rk]
-                                        if 'pid' in info:us['active'][n['id']]['workerPid']=info['pid']
-                                        if info.get('workerBirth') is not None:us['active'][n['id']]['workerBirth']=info['workerBirth']
-                                        self.save(udb,us)
                                 result=codex_worker.run_codex_task(*args,on_update=report)
                         finally:
                             with self._cancel_lock:self._cancels.pop(a['id'],None)

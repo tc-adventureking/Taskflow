@@ -2,7 +2,7 @@ import argparse,sys,json,os,threading
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from core import Engine,HOME,dump,need
-VERSION='1.1.1'
+VERSION='1.1.2'
 ops='open panel context propose start approve status history delivery revise merge reject retry recover rollback pause resume commit send usage concern resolve hold release stop'.split()
 URI='ui://taskflow-rewrite/graph.html'
 RESOURCE=dict(uri=URI,name='任务拓扑',mimeType='text/html;profile=mcp-app')

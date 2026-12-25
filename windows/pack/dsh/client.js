@@ -1,16 +1,52 @@
 window.__ModuleLoader__.load({id:'dsh-taskflow-local',factory(require){
  const React=require('react'),h=React.createElement,id='taskflow-local'
  function apply(ctx){
+   // Check only the visible session. No Python process or ledger read on watch.
+   const focus=new Map(), listeners=new Set()
+   ctx.effect(()=>{
+     if(typeof ctx.sidebarRight.openTab!=='function')return ()=>{}
+     const controller=new AbortController()
+     const active=()=>ctx.sidebarRight.commandTarget(null)?.sessionId
+     let pending=false
+     async function check(){
+       if(pending||controller.signal.aborted||document.hidden)return
+       const tid=active()
+       if(!tid)return
+       pending=true
+       try{
+         const r=await fetch('/taskflow-local/board',{method:'POST',headers:{'Content-Type':'application/json','X-TF':'sidebar','X-TF-Desktop':location.protocol==='dsh-app:'?'1':'0'},body:JSON.stringify({id:tid,watch:true}),signal:controller.signal})
+         if(!r.ok)return
+         const event=await r.json()
+         if(!event.token||controller.signal.aborted||document.hidden||tid!==active()||focus.get(tid)?.token===event.token)return
+         const previous=focus.get(tid)
+         focus.set(tid,event)
+         try{await ctx.sidebarRight.openTab(id)}
+         catch(err){if(previous)focus.set(tid,previous);else focus.delete(tid);throw err}
+         if(!controller.signal.aborted&&tid===active())for(const fn of listeners)fn(tid,event)
+       }catch(err){if(!controller.signal.aborted)console.warn('Taskflow sidebar',err.message)}
+       finally{pending=false}
+     }
+     const timer=window.setInterval(check,2000)
+     document.addEventListener('visibilitychange',check)
+     return ()=>{controller.abort();window.clearInterval(timer);document.removeEventListener('visibilitychange',check)}
+   },'Taskflow proposals')
    function App({getSession}){
      const tid=getSession(),frame=React.useRef(null),[issue,setIssue]=React.useState('')
      const [attempt, setAttempt] = React.useState(0)
      React.useEffect(()=>{
        const controller=new AbortController()
+       const current=focus.get(tid)
+       const reopen=(session,event)=>{if(session===tid&&event.token!==current?.token&&(event.run||!frame.current?.srcdoc))setAttempt(n=>n+1)}
+       listeners.add(reopen)
        const same=()=>!controller.signal.aborted&&ctx.sidebarRight.commandTarget(null)?.sessionId===tid
        async function api(query){
           if(!same())throw Error('会话已变更')
           const r=await fetch('/taskflow-local/board',{method:'POST',headers:{'Content-Type':'application/json','X-TF':'sidebar','X-TF-Desktop':location.protocol==='dsh-app:'?'1':'0'},body:JSON.stringify({id:tid,query}),signal:controller.signal})
           const v=await r.json();if(!r.ok)throw Error(v.error)
+          if(query?.op==='history'&&current?.run&&Array.isArray(v)){
+             const i=v.findIndex(entry=>entry.id===current.run)
+             if(i>0)v.unshift(...v.splice(i,1))
+          }
           return v
        }
        // rc.3: modelSelection.lastUsed is independent of the next request route;
@@ -76,7 +112,7 @@ window.__ModuleLoader__.load({id:'dsh-taskflow-local',factory(require){
        }
        window.addEventListener('message',receive)
        api(null).then(x=>{if (same() && frame.current) {setIssue('');frame.current.srcdoc=x.html.replace('<head>','<head><meta name="taskflow-dsh">')}}).catch(err=>{if(same())setIssue(err.message)})
-       return ()=>{controller.abort();offTheme?.();offBinding?.();offModel?.();offUsage?.();window.removeEventListener('message',receive)}
+       return ()=>{listeners.delete(reopen);controller.abort();offTheme?.();offBinding?.();offModel?.();offUsage?.();window.removeEventListener('message',receive)}
      },[tid, attempt])
      return h(React.Fragment,null,
        issue && h('div', null, issue, h('button', { type: 'button', onClick: () => setAttempt(n => n + 1) }, '重新加载')),
