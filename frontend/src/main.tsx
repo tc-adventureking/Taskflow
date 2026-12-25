@@ -462,6 +462,21 @@ function Editor({
   notify: (s: string) => void
 }) {
   const n = p.nodes.find((x) => x.id === k)!
+  const [models,setModels]=useState<string[]>([])
+  useEffect(()=>{
+    if(host!=='DSH')return
+    let active=true
+    call('dsh_models').then(list=>{if(active&&Array.isArray(list))setModels(list)}).catch(()=>{})
+    return ()=>{active=false}
+  },[])
+  function chooseWorker(value:string){
+    const {model,provider,effort,routing,fallbacks,maxTurns,...rest}=n
+    const node:Task=value===':manager'?{...rest,who:'manager'}:
+      value===':codex'?{...rest,who:'worker',provider:'codex'}:
+      {...rest,who:'worker',provider:'agent',model:value,...(maxTurns?{maxTurns}:{})}
+    const nodes=p.nodes.map(t=>t.id===k?node:t)
+    change({...p,nodes,authorizeModels:nodes.some(t=>!!t.provider)})
+  }
   function patch(fields: Partial<Task>) {
     const nodes = p.nodes.map((t) => (t.id === k ? { ...t, ...fields } : t))
     if (levels(nodes).size !== nodes.length) {
@@ -530,6 +545,16 @@ function Editor({
           </label>
         ))}
 
+      {host==='DSH' && !n.action && !n.workspace && !n.tools?.length && <label>
+        执行者与模型
+        <select value={n.provider==='codex'?':codex':n.provider?n.model:':manager'} onChange={e=>chooseWorker(e.target.value)}>
+          <option value=":manager">当前主会话</option>
+          <option value=":codex">Codex Worker · 默认配置</option>
+          {n.provider && n.provider!=='codex' && !models.includes(n.model||'') && <option disabled value={n.model}>{n.model} · 当前配置</option>}
+          {models.map(m=><option key={m} value={m}>{m}</option>)}
+        </select>
+        <small>{models.length?'切换会重置推理强度和备选路由。提交后需批准，模型调用可能收费。':'未发现 DSH 模型。请检查登录和供应商配置后新建会话。'}</small>
+      </label>}
       <label>并发上限<input value={p.limit ?? ''} placeholder="4" type="number" min="1" max="4" onChange={e=>{
         const limit = e.target.value === '' ? undefined : e.target.valueAsNumber
         if (limit === undefined || (Number.isInteger(limit) && limit >= 1 && limit <= 4)) change({...p, limit})
