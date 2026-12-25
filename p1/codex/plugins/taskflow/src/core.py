@@ -3,7 +3,7 @@ from pathlib import Path
 from planner import need,Refusal,check,digest,dump,decide,available,amount,re
 from unit import run,execute
 from lifecycle import account,totals,route,can_afford,guard_tests,amend
-import codex_worker,routing,provider,visible,controls,leases,workspace,references
+import agent_worker,attempt_sandbox,codex_worker,routing,provider,visible,controls,leases,workspace,references
 from gates import trusted_test,validate_node,validate_plan
 
 HOME=Path(__file__).resolve().parent
@@ -49,14 +49,19 @@ def snapshot(root,p):
         need(set(n.get('read',[]))<=refs.keys(),'scope')
         validate_node(n)
         routing.validate(n)
+        if 'maxTurns' in n:
+            need(n.get('provider')=='agent','max_turns_scope')
+            need(type(n['maxTurns']) is int and 1<=n['maxTurns']<=24,'max_turns_bounds')
         if 'timeoutSeconds' in n:
             t=n['timeoutSeconds']
             need(type(t) is int and 30<=t<=600,'timeout_bounds')
         if n.get('provider'):
-            need(n['provider'] in ('chat','codex') and n.get('task') and n.get('who')=='worker','provider')
+            need(n['provider'] in ('chat','codex','agent') and n.get('task') and n.get('who')=='worker','provider')
             need(not n.get('tools'),'tool_scope')
         if 'checkout' in n:references.mounts(p,n)
         for key in n.get('read',[]):
+            if n.get('provider')=='agent':
+                need(not any(attempt_sandbox._sensitive(part) for part in p['refs'][key]['path'].split('/')),'sensitive')
             if isinstance(refs[key],dict):need(n.get('checkout') is True,'asset_scope')
         if 'workspace' in n:workspace.validate(p,n)
         elif 'action' not in n and not n.get('provider'):need(n.get('who')=='manager','missing_action')
@@ -122,7 +127,7 @@ def makejob(s,n):
     # Preserve the input wire format when there is no supplied reference.
     if n.get('read'):
         job['bindings']=bindings(s['plan'],s['refs'],n['read'])
-    if n.get('provider')=='codex':
+    if n.get('provider') in ('codex','agent'):
         job['refFiles']={s['plan']['refs'][k]['path']:s['refs'][k] for k in n.get('read',[])
                          if references.coordinates(s['plan']['refs'][k]) is None}
     if 'workspace' in n:
@@ -514,7 +519,7 @@ class Engine:
                             if 'budget' in reasons:
                                 s.update(phase='budget',error='budget_or_usage_missing');note(s,'budget')
                             elif 'unavailable' in reasons:
-                                s.update(phase='blocked',error='codex_unavailable' if n['provider']=='codex' else 'model_unavailable')
+                                s.update(phase='blocked',error='model_unavailable' if n['provider']=='chat' else n['provider']+'_unavailable')
                                 note(s,'capability',recover='refresh context, restore model or revise')
                             else:
                                 s.update(phase='repair',error='choices_exhausted')
@@ -574,14 +579,21 @@ class Engine:
                             if s['phase']=='running':s.update(phase='budget',error='budget_or_usage_missing')
                             note(s,'withdrawn_before_request',node=n['id'],ticket=a['id'],reason=s['phase'])
                             self.save(db,s);return
-                    if n.get('provider')=='codex':
+                    if n.get('provider') in ('codex','agent'):
+                        remaining=None
+                        if n['provider']=='agent' and s['plan'].get('budget') is not None:
+                            spent=totals(s)['reported']['credits'] or 0
+                            reserved=sum(x['reserve'] for x in [*other.values(),*s.get('draining',{}).values()])
+                            remaining=max(0.0,s['plan']['budget']-spent-reserved)
                         upstream={path:text for dep in ancestors(s['plan'],n['id']) for path,text in s['done'][dep]['files'].items()}
-                if n.get('provider')=='codex':
+                if n.get('provider') in ('codex','agent'):
                     with self.connection() as monitor:
                         cancel=LeaseCancel(monitor,key,n['id'],a['id'])
                         with self._cancel_lock:self._cancels[a['id']]=cancel
                         try:
-                            result=codex_worker.run_codex_task(self.root,self.store,key,a['id'],n,job,upstream,cancel)
+                            args=(self.root,self.store,key,a['id'],n,job,upstream,cancel)
+                            if n['provider']=='agent':result=agent_worker.run_agent_task(*args,budget_limit=remaining)
+                            else:result=codex_worker.run_codex_task(*args)
                         finally:
                             with self._cancel_lock:self._cancels.pop(a['id'],None)
                 else:result=provider.request(job,n) if n.get('provider') else execute(job)
@@ -655,7 +667,9 @@ class Engine:
                     choice=routing.compare(s,options,routing.facts(db,self.session,s,brief=True),used)
                     retry=s['phase']=='running' and any(r['excluded']!='attempted' for r in choice['comparison'])
                     note(s,'reconsider',node=i,ticket=a['id'],error=error,continueWithinApproval=retry,**choice)
-                if not retry and s['phase']=='running':s.update(phase='blocked' if error in ('model_unavailable','codex_unavailable') else 'repair',error=error)
+                if not retry and s['phase']=='running':
+                    phase='blocked' if error in ('model_unavailable','codex_unavailable','agent_unavailable') else 'repair'
+                    s.update(phase='budget' if error=='budget_exceeded' else phase,error=error)
                 elif s['phase']=='paused':s['error']=error
             self.save(db,s)
         self.pump(key)

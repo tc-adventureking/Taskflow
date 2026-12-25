@@ -16,12 +16,14 @@ def tool(k):
     schema['properties']['nodes']['items']={'type':'object'}
     if k in ('context','propose','start','recover'):
         desc[k]+=' workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true 并批准。upgrade 可仅调整 effort。'
-        timeout=dict(type='integer',minimum=30,maximum=600,default=300)
+        desc[k]+=' workers.agent 列出可用模型和推理强度。provider=agent 需要 model、task 和相同审批，使用沙箱工具。maxTurns 为 1–24，默认 12，timeoutSeconds 默认 180。upgrade 可调整模型、推理强度、轮数或超时。'
+        turns=dict(type='integer',minimum=1,maximum=24,default=12)
+        timeout=dict(type='integer',minimum=30,maximum=600,description='codex 默认 300 秒，agent 默认 180 秒。')
         props=schema['properties']
-        props['nodes']['items']['properties']=dict(provider=dict(type='string',enum=['chat','codex']),
-            model=dict(type='string'),effort=dict(type='string'),task=dict(type='string'),timeoutSeconds=timeout)
+        props['nodes']['items']['properties']=dict(provider=dict(type='string',enum=['chat','codex','agent']),
+            model=dict(type='string'),effort=dict(type='string'),task=dict(type='string'),timeoutSeconds=timeout,maxTurns=turns)
         props['plan']['properties']=dict(nodes=props['nodes'],authorizeModels=dict(type='boolean'))
-        if k=='recover':props['timeoutSeconds']=timeout
+        if k=='recover':props.update(timeoutSeconds=timeout,maxTurns=turns)
     schema['properties']['excerpts']['items']=dict(type='object',properties=dict(path=dict(type='string'),start=dict(type='integer',minimum=1),count=dict(type='integer',minimum=1)),required=['path','start','count'],additionalProperties=False)
     result=dict(name=name(k),description=desc.get(k,'任务拓扑 '+k+'，写操作须传 id、v。'),inputSchema=schema)
     if k=='open':result['_meta']={'ui':{'resourceUri':URI,'visibility':['model','app']},'openai/ui':{'entrypoints':[{'type':'thread'}]},'openai/outputTemplate':URI}

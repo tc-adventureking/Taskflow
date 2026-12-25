@@ -56,14 +56,22 @@ def recovery(engine,s,arg):
         if target.get('checkout'):
             # Binary inputs are only legal on workspace checkouts.
             target['read']=[k for k in target['read'] if not p['refs'][k].get('asset')]
-        for k in ('provider','model','effort','credits','fallbacks','routing','timeoutSeconds','workspace','checkout'):target.pop(k,None)
+        for k in ('provider','model','effort','credits','fallbacks','routing','timeoutSeconds','maxTurns','workspace','checkout'):target.pop(k,None)
         if 'workspace' in target.get('tools',[]):
             target['tools']=[t for t in target['tools'] if t!='workspace']
             if not target['tools']:target.pop('tools')
         need(not p.get('explicit') and not p.get('override'),'explicit_constraint')
     elif action=='upgrade':
         need(n.get('provider'),'upgrade_scope')
-        if n['provider']=='codex':
+        if n['provider']=='agent':
+            current=dict(model=rec['model'],effort=rec.get('effort'),maxTurns=n.get('maxTurns',12),
+                         timeoutSeconds=n.get('timeoutSeconds',180))
+            need(any(arg.get(k,v)!=v for k,v in current.items()),'model')
+            arg={**{k:v for k,v in current.items() if v is not None},**arg}
+            for k in ('maxTurns','timeoutSeconds'):
+                if k in n or arg[k]!=current[k]:target[k]=arg[k]
+            if 'credits' in n:arg.setdefault('credits',n['credits'])
+        elif n['provider']=='codex':
             need('model' in arg or 'effort' in arg or 'timeoutSeconds' in arg,'model')
             arg={**{k:rec[k] for k in ('model','effort') if rec.get(k)},**arg}
             target.pop('model',None)

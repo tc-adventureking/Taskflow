@@ -1,5 +1,7 @@
 """Local deployment only. Never resolve a command supplied by a plan."""
+import json
 import os
+from urllib.parse import urlparse
 import shutil
 import subprocess
 from functools import lru_cache
@@ -66,6 +68,51 @@ def codex_info():
     return _discover()[1]
 
 
+def _agent():
+    import routing
+    info = dict(available=False, source=None, models=[], resources=[], maxTurns=24, maxConcurrency=4)
+    flag = os.getenv('TF_ENABLE_AGENT_WORKER')
+    if flag == '0':
+        return None, dict(info, reason='disabled')
+    if flag == '1' and 'TF_AGENT_ENDPOINT' in os.environ:
+        source = 'endpoint'
+        url = os.environ['TF_AGENT_ENDPOINT']
+        try:
+            parsed = urlparse(url)
+            if (not url.isprintable() or any(c.isspace() for c in url)
+                    or parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.port == 0):
+                raise ValueError
+        except ValueError:
+            return None, dict(info, reason='invalid_endpoint')
+        try:
+            if 'TF_AGENT_MODELS' in os.environ or 'TF_AGENT_MODEL' in os.environ:
+                rows = (json.loads(os.environ['TF_AGENT_MODELS']) if 'TF_AGENT_MODELS' in os.environ
+                        else [dict(model=os.environ['TF_AGENT_MODEL'])])
+                resources = list(routing.resources(rows, optional=True).values())
+            else:
+                resources = routing.catalog()['resources']
+        except (KeyError, ValueError, TypeError, RecursionError):
+            return None, dict(info, reason='invalid_or_missing_deployment')
+    else:
+        catalog = routing.catalog()
+        if not catalog['enabled'] or not catalog['models']:
+            return None, dict(info, reason='not_configured')
+        source = 'chat_loopback'
+        url = f"http://127.0.0.1:{int(os.environ['TF_CHAT_PORT'])}/v1/chat/completions"
+        resources = catalog['resources']
+    models = [r['model'] for r in resources if r['available']]
+    if not models:
+        return None, dict(info, reason='not_configured')
+    return url, dict(info, available=True, source=source, resources=resources, models=models)
+
+
+def resolve_agent_endpoint():
+    return _agent()[0]
+
+
+def agent_info():
+    return _agent()[1]
+
+
 def discover():
-    return dict(codex=codex_info(), agent=dict(available=False, reason='not_implemented',
-                                              models=[], maxTurns=24, maxConcurrency=4))
+    return dict(codex=codex_info(), agent=agent_info())

@@ -7,6 +7,18 @@ from lifecycle import can_afford, totals
 def label(v):
     return isinstance(v,str) and 0<len(v)<=256 and v.strip()==v and v.isprintable()
 
+def resources(rows,optional=False):
+    need(isinstance(rows,list),'catalog')
+    models={}
+    for row in rows:
+        need(isinstance(row,dict) and row.keys()<=set(('model','efforts','available')),'catalog')
+        model=row['model'];efforts=row.get('efforts')
+        need(label(model) and model not in models and type(row.get('available',True)) is bool,'model')
+        if not optional or 'efforts' in row:
+            need(isinstance(efforts,list) and all(label(e) for e in efforts) and len(set(efforts))==len(efforts),'efforts')
+        models[model]=dict(model=model,efforts=efforts,available=row.get('available',True))
+    return models
+
 def catalog():
     # This is a deployment declaration, never an assertion of service health.
     port=os.getenv('TF_CHAT_PORT','')
@@ -22,15 +34,7 @@ def catalog():
             rows=json.loads(f.read_bytes())
         elif source=='environment':rows=json.loads(os.environ['TF_CHAT_MODELS'])
         else:rows=[dict(model=os.environ['TF_CHAT_MODEL'])]
-        need(isinstance(rows,list),'catalog')
-        models={}
-        for row in rows:
-            need(isinstance(row,dict) and row.keys()<=set(('model','efforts','available')),'catalog')
-            model=row['model'];efforts=row.get('efforts')
-            need(label(model) and model not in models and type(row.get('available',True)) is bool,'model')
-            if source!='single':
-                need(isinstance(efforts,list) and all(label(e) for e in efforts) and len(set(efforts))==len(efforts),'efforts')
-            models[model]=dict(model=model,efforts=efforts,available=row.get('available',True))
+        models=resources(rows,source=="single")
         out.update(models=[k for k,v in models.items() if v['available']],resources=list(models.values()))
     except (KeyError,OSError,ValueError,TypeError,RecursionError):
         out.update(reason='invalid_or_missing_deployment')
@@ -40,9 +44,14 @@ def supports(facts,c,provider='chat'):
     if provider=='codex':
         info=facts.get('workers',{}).get('codex',{})
         return bool(info.get('available') and (not c.get('effort') or info.get('supportsEffort')))
+    if provider=='agent':
+        info=facts.get('workers',{}).get('agent',{})
+        if not info.get('available'):return False
+        rows=info.get('resources',[])
+    else:rows=facts['resources']
     return any(r['model']==c['model'] and r['available'] and
                (not c.get('effort') or r['efforts'] is None or c['effort'] in r['efforts'])
-               for r in facts['resources'])
+               for r in rows)
 
 def choices(n):
     primary={k:n[k] for k in ('model','effort','credits') if k in n}
@@ -52,7 +61,7 @@ def validate(n):
     if not n.get('provider'):
         need('fallbacks' not in n and 'routing' not in n,'provider_required')
         return
-    need(n['provider'] in ('chat','codex'),'provider')
+    need(n['provider'] in ('chat','codex','agent'),'provider')
     need('workspace' not in n and 'action' not in n,'ambiguous_executor')
     need(n.get('routing','primary') in ('primary','reliability','cost','speed'),'routing')
     need(isinstance(n.get('fallbacks',[]),list),'fallbacks')
@@ -121,7 +130,7 @@ def compare(s,n,facts,exclude=()):
     return dict(policy=mode,selected=selected,comparison=ranked)
 
 def retryable(error):
-    return error in ('timeout','codex_exit','codex_unavailable','invalid_generation','model_transport','model_unavailable','model_http_408','model_http_429') or error.startswith(('failed:','model_http_5'))
+    return error in ('timeout','agent_max_turns','codex_exit','codex_unavailable','invalid_generation','model_transport','model_unavailable','model_http_408','model_http_429') or error.startswith(('failed:','model_http_5'))
 
 def used(s,n,*,sent_only=False):
     return {pair(a) for a in s['attempts'] if a['node']==n['id'] and a['v']==s['v'] and

@@ -7,16 +7,20 @@ from pathlib import Path
 from planner import need, Refusal
 
 LIMIT = 4_000_000
-SKIP = {'.git', '.codex', '.ssh', '.env', 'node_modules', '__pycache__', '.venv',
-        'dist', 'outputs', 'work', '.npmrc', '.netrc', '.pypirc', 'auth.json',
-        'credentials', 'credentials.json', 'id_rsa', 'id_ed25519'}
+SENSITIVE_SKIP = {'.git', '.codex', '.ssh', '.env', '.npmrc', '.netrc', '.pypirc', 'auth.json',
+                  'credentials', 'credentials.json', 'id_rsa', 'id_ed25519'}
+CACHE_SKIP = {'node_modules', '__pycache__', '.venv', 'dist', 'outputs', 'work'}
 SENSITIVE_PART = re.compile(r'(?i)^(?:secrets?|credentials?|id_rsa|id_ed25519|private[_-]?key)(?:\..*)?$')
 SENSITIVE_FILE = re.compile(r'(?i)^(?:auth\.json|.*\.env(?:\..+)?|\.npmrc|\.netrc|\.pypirc|.*\.(?:pem|key|pfx|p12))$')
 
 
-def _excluded(name):
-    return (name.casefold() in SKIP or bool(SENSITIVE_PART.fullmatch(name))
+def _sensitive(name):
+    return (name.casefold() in SENSITIVE_SKIP or bool(SENSITIVE_PART.fullmatch(name))
             or bool(SENSITIVE_FILE.fullmatch(name)))
+
+
+def _excluded(name):
+    return _sensitive(name) or name.casefold() in CACHE_SKIP
 
 
 def _link(p):
