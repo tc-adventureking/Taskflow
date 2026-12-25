@@ -321,6 +321,61 @@ class Test(unittest.TestCase):
         self.assertEqual(json.loads((ROOT/'windows/pack/dsh/tools.json').read_bytes()),
                          [server.tool(k) for k in server.ops])
 
+    def test_nonaligned_and_reasoning_usage(self):
+        def modify(data, turn):
+            if turn == 0:
+                data['usage'] = dict(prompt_tokens=10, completion_tokens=5, total_tokens=25, credits=1)
+            else:
+                data['usage'] = dict(prompt_tokens=8, total_tokens=12, credits=1)
+        self.modify = modify
+        self.reply = lambda task, turn: [LIST, calls(('write_file', dict(path='a', content='A'))), FINISH][turn]
+        self.start(node())
+        s = self.wait('review')
+        self.assertEqual(s['done']['a']['files']['a'], 'A')
+        u = s['usage'][-1]
+        self.assertEqual(u['requests'], 3)
+        self.assertEqual(u['input'], 26)
+        self.assertNotIn('total', u)
+
+    def test_blocking_http_cancel_fast(self):
+        entered, unblock = threading.Event(), threading.Event()
+        def reply(task, turn):
+            entered.set()
+            unblock.wait(30)
+            return FINISH
+        self.reply = reply
+        self.start(node('agent-slow'))
+        self.assertTrue(entered.wait(3))
+        t0 = time.monotonic()
+        self.call('stop', confirm=True)
+        s = self.wait('stopped')
+        elapsed = time.monotonic() - t0
+        unblock.set()
+        self.assertLess(elapsed, 1.5, f'stop took {elapsed:.2f}s while HTTP blocked')
+        self.assertEqual(s['phase'], 'stopped')
+        self.assertFalse(s['draining'])
+
+    def test_observer_guard_and_context_compaction(self):
+        self.reply = lambda task, turn: stop('{"ok":true}')
+        plan = dict(
+            authorizeModels=True,
+            nodes=[node('obs', files=[], kind='verify', maxTurns=6, timeoutSeconds=90,
+                        tests=[dict(id='t1', checks=[dict(expr=dict(op='read', key='self'), expected={'ok': True})])],
+                        required=['t1'])],
+        )
+        s = self.e.call('propose', dict(plan=plan))
+        for field, val in [('maxTurns', 2), ('timeoutSeconds', 30)]:
+            weak = json.loads(json.dumps(plan))
+            weak['nodes'][0][field] = val
+            with self.assertRaisesRegex(core.Refusal, 'weakened'):
+                self.e.call('revise', dict(id=s['id'], v=s['v'], plan=weak))
+        msgs = [dict(role='system', content='s'), dict(role='user', content='u')]
+        for i in range(6):
+            msgs.append(dict(role='tool', tool_call_id=str(i), content='x' * 60_000))
+            agent_worker._compact_messages(msgs, max_bytes=120_000)
+        self.assertLessEqual(len(core.dump(msgs).encode()), 120_000)
+        self.assertTrue(any('earlier_tool_output_omitted' in m['content'] for m in msgs if m['role'] == 'tool'))
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

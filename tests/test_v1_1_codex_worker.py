@@ -172,6 +172,20 @@ class Test(unittest.TestCase):
         self.assertNotIn('evil',cfg)
         self.assertFalse((iso/'plugins').exists())
 
+    def test_sandbox_secret_content_scan(self):
+        (self.root/'safe.py').write_text('x = 1\n')
+        (self.root/'config.json').write_text('{"api_key": "live-value-999"}\n')
+        (self.root/'settings.yaml').write_text('password: hunter2\n')
+        (self.root/'notes.txt').write_text('token sk-abcdefghijklmnopqrstuvwxyz123456\n')
+        (self.root/'pem.txt').write_text('-----BEGIN RSA PRIVATE KEY-----\nabc\n')
+        d=self.store/'box_secret'
+        skipped=[]
+        baseline=sandbox.prepare_sandbox(self.root,d,{},skipped_sensitive=skipped)
+        self.assertEqual(set(baseline),{'safe.py'})
+        self.assertEqual(set(skipped),{'config.json','settings.yaml','notes.txt','pem.txt'})
+        for name in ('config.json','settings.yaml','notes.txt','pem.txt'):
+            self.assertFalse((d/name).exists())
+
     def test_approval(self):
         with self.assertRaisesRegex(core.Refusal,'model_authorization'):
             self.e.call('start',dict(nodes=[node()]))

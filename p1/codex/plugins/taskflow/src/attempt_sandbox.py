@@ -17,6 +17,28 @@ CACHE_SKIP = {'node_modules', '__pycache__', '.venv', 'venv', 'dist', 'build', '
               '.turbo', '.gradle', 'obj', 'bin', 'outputs', 'work'}
 SENSITIVE_PART = re.compile(r'(?i)^(?:secrets?|credentials?|id_rsa|id_ed25519|private[_-]?key)(?:\..*)?$')
 SENSITIVE_FILE = re.compile(r'(?i)^(?:auth\.json|.*\.env(?:\..+)?|\.npmrc|\.netrc|\.pypirc|.*\.(?:pem|key|pfx|p12))$')
+RAW_SECRET = re.compile(rb'(?i)\bbearer\s+[a-z0-9._~+/-]{12,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|\b(?:ghp_|sk-)[\w-]{20,}')
+CRED_PREFIX = r"""(?i)\b(?:password|passwd|api[_-]?key|access[_-]?token|secret|client[_-]?secret)\b["']?\s*[:=]\s*"""
+TEXT_SECRET = re.compile(r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|\b(?:ghp_|sk-)[\w-]{20,}')
+QUOTED_SECRET = re.compile(CRED_PREFIX + r"""["'][^"'\r\n]+["']""")
+CONFIG_SECRET = re.compile(CRED_PREFIX + r'\S+')
+CONFIG_EXTS = {'.txt', '.json', '.ini', '.toml', '.yaml', '.yml', '.conf', '.cfg', '.properties'}
+
+
+def _contains_secret(path: Path, data: bytes) -> bool:
+    if RAW_SECRET.search(data):
+        return True
+    if b'\0' in data:
+        return False
+    try:
+        text = data.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return False
+    if TEXT_SECRET.search(text) or QUOTED_SECRET.search(text):
+        return True
+    if path.suffix.lower() in CONFIG_EXTS and CONFIG_SECRET.search(text):
+        return True
+    return False
 
 
 def _sensitive(name):
@@ -47,7 +69,7 @@ def _safe(directory):
 
 
 def prepare_sandbox(root: Path, sandbox_dir: Path, upstream_files: dict[str, str],
-                    ref_files: dict[str, str] | None = None):
+                    ref_files: dict[str, str] | None = None, skipped_sensitive: list[str] | None = None):
     from core import clean
     need(_safe(sandbox_dir) and not sandbox_dir.resolve().is_relative_to(root.resolve()), 'path')
     sandbox_dir.mkdir(parents=True, exist_ok=True)
@@ -70,7 +92,12 @@ def prepare_sandbox(root: Path, sandbox_dir: Path, upstream_files: dict[str, str
         stat = src.stat()
         if stat.st_nlink == 1 and stat.st_size <= LIMIT:
             key = src.relative_to(root).as_posix()
-            put(key, src.read_bytes(), sandbox_dir / key)
+            data = src.read_bytes()
+            if _contains_secret(src, data):
+                if skipped_sensitive is not None and len(skipped_sensitive) < 64:
+                    skipped_sensitive.append(key)
+                continue
+            put(key, data, sandbox_dir / key)
     for key, value in {**(ref_files or {}), **upstream_files}.items():
         put(key, value.encode('utf8'), clean(sandbox_dir, key))
     return baseline

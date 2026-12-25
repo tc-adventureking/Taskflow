@@ -162,7 +162,10 @@ def run_codex_task(root, store, run_id, attempt_id, node, job, upstream_files, c
     result = dict(workerMeta=meta, notSent=True)
     try:
         need(not cancel_event.is_set(), 'cancelled')
-        baseline = sandbox.prepare_sandbox(root, directory, upstream_files, job.get('refFiles'))
+        skipped = []
+        baseline = sandbox.prepare_sandbox(root, directory, upstream_files, job.get('refFiles'), skipped_sensitive=skipped)
+        if skipped:
+            meta['skippedSensitive'] = skipped
         temp.mkdir()
         _prepare_codex_home(codex_home)
         allowed = ('SYSTEMROOT WINDIR SYSTEMDRIVE COMSPEC PATHEXT PROGRAMFILES PROGRAMFILES(X86) '
