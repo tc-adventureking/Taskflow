@@ -9,6 +9,11 @@ on:
         description: 'Release tag to publish (e.g. v1.0.0-rc.29)'
         required: true
         type: string
+      dist_tag:
+        description: 'npm dist-tag (default: latest)'
+        required: false
+        default: 'latest'
+        type: string
 
 permissions:
   contents: read
@@ -24,8 +29,10 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "release" ]; then
             echo "tag=${{ github.event.release.tag_name }}" >> "$GITHUB_OUTPUT"
+            echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
           else
             echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+            echo "dist_tag=${{ inputs.dist_tag || 'latest' }}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Checkout release tag
@@ -37,7 +44,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
 
       - name: Verify package version matches tag
         shell: bash
@@ -53,4 +59,4 @@ jobs:
 
       - name: Publish to npm via Trusted Publishing (OIDC)
         shell: bash
-        run: npm publish --ignore-scripts --provenance --access public
+        run: npm publish --tag "${{ steps.ref.outputs.dist_tag }}" --ignore-scripts --provenance --access public
