@@ -57,10 +57,9 @@ async function generate(llm,route,sessionId,body,signal){
 }
 
 
-// Each allocation owns one new top-level DSH Agent. Only the Taskflow
-// sandbox executes tools. Never enqueue an additional autonomous prompt.
-export async function createBridge(llm,agents,workspace){
- if(!agents?.create)return
+// A fresh, unparented conversation per attempt. History travels with the
+// authenticated worker request; no persistent desktop Agent is registered.
+export async function createBridge(llm){
  const routes=await discover(llm)
  if(!routes.size)return
  const key=randomBytes(32).toString('hex')
@@ -70,10 +69,6 @@ export async function createBridge(llm,agents,workspace){
    if(!active.delete(slot.id))return
    clearTimeout(slot.timer)
    slot.abort.abort()
-   try{
-     slot.session.append('turn/end',{turn:1,reason:{kind:ok?'completed':'blocked'}})
-     await slot.handle.agent.ctx.sessions.flush(slot.session)
-   }finally{await slot.handle.dispose()}
  }
  function expire(slot){
    slot.timer=setTimeout(()=>release(slot).catch(()=>{}),90000)
@@ -81,25 +76,12 @@ export async function createBridge(llm,agents,workspace){
  }
  async function open(body,route,signal){
    const id=randomUUID()
-   const handle=await agents.create({
-     sessionId:id,meta:{cwd:workspace},agentOptions:{...route},signal,
-     setup:async (_,agent)=>{
-       agent.session.append('model/selection',{...route})
-       agent.session.append('session/title',{title:('Taskflow · '+body.node+' · '+id.slice(0,8)).slice(0,100),messageSeqs:[],source:{kind:'user'}})
-     }
-   })
-   const session=handle.agent.session
-   try{
-     if(stopped||signal.aborted||session.id!==id||session.header.parentSession!=null||session.header.isSeeded)throw Error('independent session unavailable')
-     session.append('turn/start',{turn:1})
-     session.append('user/message',{id:randomUUID(),role:'user',source:{kind:'user'},content:[{type:'text',text:body.task}]},{surfaceOp:'append'})
-     await handle.agent.ctx.sessions.flush(session)
-     if(stopped||signal.aborted)throw Error('closed')
-     const slot={id,handle,session,route,step:0,abort:new AbortController()}
-     active.set(id,slot)
-     expire(slot)
-     return id
-   }catch(e){await handle.dispose();throw e}
+   signal.throwIfAborted()
+   if(stopped)throw Error('closed')
+   const slot={id,route,step:0,abort:new AbortController()}
+   active.set(id,slot)
+   expire(slot)
+   return id
  }
  const server=createServer(async(req,res)=>{
    const fail=status=>{res.writeHead(status);res.end('{}')}
@@ -135,14 +117,6 @@ export async function createBridge(llm,agents,workspace){
        const signal=AbortSignal.any([abort.signal,slot.abort.signal,AbortSignal.timeout(65000)])
        const result=await generate(llm,route,slot.id,body,signal)
        signal.throwIfAborted()
-       const msg=result.choices[0].message
-       // Persist a readable transcript without file snapshots, tool arguments or hidden reasoning.
-       const text=msg.content||msg.tool_calls.map(c=>c.function.name==='finish'?JSON.parse(c.function.arguments).summary:'['+c.function.name+']').join('\n')
-       const message={id:randomUUID(),role:'assistant',source:{kind:'model',...route},content:[{type:'text',text:String(text)}]}
-       slot.session.append('step/start',{turn:1,step})
-       try{
-         slot.session.append('assistant/message',{turn:1,step,message,stream:[],...(result.usage?{usage:{inputTokens:result.usage.prompt_tokens,outputTokens:result.usage.completion_tokens}}:{})},{surfaceOp:'append'})
-       }finally{slot.session.append('step/end',{turn:1,step})}
        res.end(JSON.stringify(result))
      }finally{
        slot.busy=false
@@ -164,12 +138,6 @@ export async function createBridge(llm,agents,workspace){
      const reply=await read(id)
      signal.throwIfAborted()
      ok=['approve','reject'].includes(reply?.decision)
-     if(ok){
-       const message={id:randomUUID(),role:'assistant',source:{kind:'model',...route},content:[{type:'text',text:reply.decision}]}
-       slot.session.append('step/start',{turn:1,step:1})
-       try{slot.session.append('assistant/message',{turn:1,step:1,message,stream:[]},{surfaceOp:'append'})}
-       finally{slot.session.append('step/end',{turn:1,step:1})}
-     }
      return {...reply,reviewSession:id}
    }finally{await release(slot,ok)}
  }

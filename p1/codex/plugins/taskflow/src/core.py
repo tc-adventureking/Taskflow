@@ -131,7 +131,53 @@ def integration_gap(plan):
     if missing:return 'integration_missing:'+','.join(missing)
     if not covered:return 'integration_required'
 
+def review_node(plan):
+    used={n['id'] for n in plan['nodes']}
+    upstream={k for n in plan['nodes'] for k in n.get('needs',[])}
+    key='final_review'
+    while key in used:key+='_'
+    return dict(id=key,title='最终审核',kind='verify',systemReview=True,
+                needs=[n['id'] for n in plan['nodes'] if n['id'] not in upstream],
+                task='汇合所有分支，检查必测项和交付范围。审核通过后生成 output.md。')
+
+def readable(value,level=0):
+    if level>8:return '…'
+    if isinstance(value,dict):
+        return '\n'.join('  '*level+'- **'+str(k)+'** '+readable(v,level+1) for k,v in value.items())
+    if isinstance(value,list):
+        return '\n'.join('  '*level+'- '+readable(v,level+1) for v in value)
+    if isinstance(value,str) and value.strip().startswith(('{','[')):
+        try:return readable(json.loads(value),level+1)
+        except (ValueError,RecursionError):pass
+    return str(value) if value is not None else '无'
+
+def delivery_report(s,checks):
+    files=collect(s)
+    if 'output.md' in files:
+        need(files['output.md'].strip(),'empty_report')
+        return files['output.md']
+    lines=['# '+str(s['plan'].get('name') or '任务交付报告'),'',
+           '版本 '+str(s['v'])+' · '+str(len(s['done']))+' 个任务 · '+str(len(checks))+' 项集成检查通过','']
+    for n in s['plan']['nodes']:
+        row=s['done'][n['id']]
+        lines+=['## '+str(n.get('title') or n['id']),'']
+        if row['files']:
+            lines+=['- `'+path+'`' for path in row['files']]
+            summary=row.get('summary')
+            if summary:lines+=['',readable(summary)]
+            elif n.get('task'):lines+=['',n['task']]
+        else:lines.append(readable(row['value']))
+        lines.append('')
+    lines+=['## 最终审核','']+['- 通过 · '+str(c.get('test') or c.get('case') or i+1) for i,c in enumerate(checks)]
+    return '\n'.join(lines)+'\n'
+
+def review_revision(s,checks):
+    parts=[s['v'],s['done'],[{k:v for k,v in c.items() if k!='pid'} for c in checks]]
+    if 'reviewNode' in s:parts.append(s.get('report'))
+    return digest(parts)
+
 def final(s,mandatory=False):
+    started=clock()
     data={i:d['value'] for i,d in s['done'].items()}
     data.update({'file:'+k:v for k,v in collect(s).items()})
     try:
@@ -147,7 +193,19 @@ def final(s,mandatory=False):
             if len(measured)<minimum:error='minimum_tests'
         if s.get('concerns'):error='manager_decision'
     except Exception as e:error,checks='integration:'+str(e),[]
-    s.update(phase='conflict' if error else 'review',checks=checks,error=error,revision=digest([s['v'],s['done'],[{k:v for k,v in c.items() if k!='pid'} for c in checks]]))
+    if 'reviewNode' in s:
+        stage=s['reviewNode']
+        need(all(i in s['done'] for i in stage['needs']),'review_dependencies')
+        s.pop('report',None)
+        if not error:
+            try:
+                text=delivery_report(s,checks)
+                need(len(text.encode())<=4_000_000,'report_size')
+                s['report']=text
+            except (ValueError,RecursionError) as exc:error='output.md: '+str(exc)
+        stage.update(status='failed' if error else 'done',start=started,end=clock(),error=error,
+                     checks=len(checks),attempts=stage.get('attempts',0)+1)
+    s.update(phase='conflict' if error else 'review',checks=checks,error=error,revision=review_revision(s,checks))
     if not error and s['plan'].get('visible') and not visible.authorized(s):s['phase']='preview'
     note(s,'integration',error=error,revision=s['revision'])
 def bindings(plan,refs,selected=None):
@@ -188,6 +246,7 @@ def integrate(s,n,job,result,a):
         s.setdefault('failed',{})[a['id']]=files
         a['error']=error;return
     s['done'][n['id']]=dict(value=v,files=files,sha=a['output'],input=a['input'],attempt=a['id'],v=s['v'])
+    if result.get('message'):s['done'][n['id']]['summary']=result['message'][:4096]
 def retain(s,p,refs,drifted=()):
     old={n['id']:n for n in s['plan']['nodes']}
     drifted_set=set(drifted)
@@ -283,7 +342,7 @@ class Engine:
     def save(self,db,s):
         db.execute('insert or replace into runs values(?,?,?)',(s['id'],self.session,dump(s)))
     def public(self,s):
-        v={k:x for k,x in s.items() if k not in ['refs','base','active','deliveries','pending','versions','challenge','failed','retryApproved']}
+        v={k:x for k,x in s.items() if k not in ['refs','base','active','deliveries','pending','versions','challenge','failed','retryApproved','reportBase']}
         # Older attempts recorded the mount manifest as "consumed".
         v['attempts']=[dict(a,workspace=dict(a['workspace'],available=a['workspace']['consumed'],
                        reads=None,consumed=None,observation='legacy manifest only'))
@@ -304,6 +363,9 @@ class Engine:
             if i in v['awaiting'] and digest(makejob(s,n))!=s['active'][i]['input']:
                 v['refresh'][i]=dict(action='refresh',node=i,ticket=v['awaiting'].pop(i),reason='stale_input')
         v['progress']=[len(s['done']),len(s['plan']['nodes'])]
+        if 'reviewNode' in s:
+            v['progress'][1]+=1
+            if s['reviewNode'].get('status')=='done':v['progress'][0]+=1
         if any(n.get('provider')=='codex' for n in s['plan']['nodes']):
             import worker_discovery
             ci=worker_discovery.codex_info()
@@ -312,12 +374,17 @@ class Engine:
         v['sourceVersion']=digest(bindings(s['plan'],s['refs']))
         if s['phase']=='delivered':
             try:
-                if any(current(clean(self.root,k))!=t for k,t in collect(s).items()):v['phase']='drift'
+                if any(current(clean(self.root,k))!=t for k,t in (s['deliveries'][-1]['after'] if s.get('deliveries') else collect(s)).items()):v['phase']='drift'
             except (OSError,ValueError):v['phase']='drift'
         return v
     def propose(self,s,p,preview,*,rebase=False):
         drifted=[]
         refs,base=snapshot(self.root,p)
+        if self.host:
+            need(not any(k.lower()=='output.md' and k!='output.md' or k.lower().startswith('output.md/') for k in base),'report_path')
+            s['reviewNode']=review_node(p)
+            s['reportBase']=current(clean(self.root,'output.md'))
+            s.pop('report',None)
         if s['v']:
             need(not s.get('pending'),'pending_delivery')
             guard_tests(s['plan'],p)
@@ -348,12 +415,16 @@ class Engine:
             last=s['deliveries'][-1]
             before,after=last['after'],last['before']
         else:
-            need(s['phase']=='review' and s['revision']==digest([s['v'],s['done'],[{k:v for k,v in c.items() if k!='pid'} for c in s['checks']]]),'review')
+            need(s['phase']=='review' and s['revision']==review_revision(s,s['checks']),'review')
             need(snapshot(self.root,s['plan'])[0]==s['refs'],'stale_input')
             before,after=s['base'],collect(s)
             need(set(before)==set(after),'incomplete')
             approved=s['revision'];final(s,mandatory=self.host is not None)
             need(s['phase']=='review' and s['revision']==approved,'integration')
+            if 'reviewNode' in s:
+                need(s.get('report') and s['reviewNode']['status']=='done','report')
+                before={**before,'output.md':s['reportBase']}
+                after={**after,'output.md':s['report']}
         for k in before:need(current(clean(self.root,k))==before[k],'conflict')
         s['pending']=dict(before=before,after=after,rollback=rollback,v=s['v'])
         s['phase']='applying'

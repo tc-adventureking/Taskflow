@@ -8,3 +8,5 @@ description: 用户指定新版 Taskflow 或任务拓扑时在当前会话中管
 先明确目标目录、授权、术语、示例、错误语义和必测，再用 taskflow_pm_context 传 plan 比较。禁止把没有授权的材料放入 contract、消息或节点。用户要求确认时用 taskflow_pm_propose，等用户在 taskflow_open 侧栏批准当前版本。用户主动明确授权的普通工作可用 taskflow_pm_start。不得代批。
 plan 包含 name、contract、nodes 和可选 refs、limit、budget、confirm、required、tests。节点 id、seconds 必填，needs 是硬依赖，files 是相对输出，read 只列授权引用 ID。经理写作节点用 who=manager 且省 action，status.awaiting 中取 attempt 调用 taskflow_pm_commit，传 id、v、node、attempt、edits 路径到全文或 {find,replace}。计算节点 action 为字面量或 {op:read,key:上游ID}，引用键为 ref:ID，算术用 {op:mul,args:[表达式,倍数]}。verify、research 无写权。必测 required 逐一对应 tests 项 {id,checks:[{expr,expected}]}，节点可读 self，联验可读 file:路径。模型服务仅在用户另行授权且部署允许时设置，绝不默认开。
 修改以 taskflow_revise 提交 id、v、plan，重新批准。交付前读 status 的 done、checks、error、attempts，业务冲突先请用户判断。通过后 taskflow_merge 提交 id、v、revision。delivery 核对目标。历史、预算与原件依 status 为准，缺少可见验收能力须报告，禁止私启浏览器。
+
+最终审核节点自动汇合所有终点。交付以项目根目录 output.md 为准。需要定制报告时，指定一个节点负责该文件，并在必测项中覆盖它。否则系统自动汇总。合并前检查 report，合并后核对文件，向用户提供报告路径和简要结论，不粘贴工具 JSON。

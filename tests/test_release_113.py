@@ -62,6 +62,8 @@ class Release(unittest.TestCase):
         for p in [plan(),plan('AB'),plan(reads[0],'A'),plan(joint,'wrong')]:
             row=finish(call('pm_start',plan=p))
             self.assertEqual(row['phase'],'conflict',row)
+            self.assertEqual(row['reviewNode']['status'],'failed')
+            self.assertNotIn('report',row)
             call('merge',fail=True,id=row['id'],v=row['v'],revision=row['revision'])
             self.assertEqual(list(root.iterdir()),[])
         pinned=plan()
@@ -83,6 +85,9 @@ class Release(unittest.TestCase):
         first=finish(row)
         self.assertEqual(first['phase'],'review',first)
         self.assertTrue(first['checks'][0]['ok'])
+        self.assertEqual(first['reviewNode']['needs'],['a','b'])
+        self.assertEqual(first['reviewNode']['status'],'done')
+        self.assertFalse((root/'output.md').exists())
         ref=dict(id=first['id'],v=first['v'])
         newer=call('revise',**ref,plan=plan(joint))
         if host=='dsh':newer=call('approve',id=newer['id'],v=newer['v'])
@@ -91,5 +96,28 @@ class Release(unittest.TestCase):
         call('merge',fail=True,**ref,revision=first['revision'])
         self.assertEqual(call('merge',id=latest['id'],v=latest['v'],revision=latest['revision'])['phase'],'delivered')
         self.assertEqual(''.join((root/f).read_text() for f in ('a.txt','b.txt')),'AB')
+
+        report=root/'output.md'
+        self.assertEqual(report.read_text(encoding='utf8'),latest['report'])
+        self.assertIn('a.txt',latest['report'])
+        self.assertIn('b.txt',latest['report'])
+        report.write_text('outside edit')
+        self.assertEqual(call('status',id=latest['id'])['phase'],'drift')
+        call('rollback',fail=True,id=latest['id'],v=latest['v'])
+        report.write_bytes(latest['report'].encode())
+        self.assertEqual(call('rollback',id=latest['id'],v=latest['v'])['phase'],'rolled_back')
+        self.assertFalse(report.exists())
+        custom='# Custom report'
+        report.write_text('old')
+        authored=dict(nodes=[dict(id='final_review',who='manager',seconds=1,files=['output.md'],action=custom)],
+            required=['report'],tests=[dict(id='report',checks=[dict(expr=dict(op='read',key='file:output.md'),expected=custom)])])
+        row=finish(call('pm_start',plan=authored))
+        self.assertEqual(row['report'],custom)
+        self.assertNotEqual(row['reviewNode']['id'],'final_review')
+        self.assertEqual(row['reviewNode']['needs'],['final_review'])
+        call('merge',id=row['id'],v=row['v'],revision=row['revision'])
+        self.assertEqual(report.read_text(),custom)
+        call('rollback',id=row['id'],v=row['v'])
+        self.assertEqual(report.read_text(),'old')
 
 if __name__=='__main__':unittest.main(verbosity=2)
