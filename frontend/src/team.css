@@ -6,14 +6,8 @@
   padding: 0;
   flex: none;
   overflow: hidden;
-  background: #e6edf7;
-  color: #5c7392;
-}
-.face[data-family='gpt'] {
-  background: #dcd4f5;
-}
-.face[data-family='deepseek'] {
-  background: #dbeaff;
+  background: var(--surface-hover);
+  color: var(--dim);
 }
 .face img {
   display: block;
@@ -46,6 +40,13 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.member-name small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
 }
 .member-name small,
 .node-title small {
@@ -95,7 +96,7 @@
 }
 .roster em {
   font-style: normal;
-  color: #bb5442;
+  color: var(--danger);
 }
 .roster[open] summary > svg {
   transform: rotate(180deg);
@@ -106,7 +107,7 @@
 }
 .stack .face {
   margin-left: -5px;
-  box-shadow: 0 0 0 2px white;
+  box-shadow: 0 0 0 2px var(--surface);
 }
 .roster > div {
   display: grid;
@@ -131,7 +132,7 @@
   flex: 1;
 }
 .roster button[aria-current='true'] {
-  border-color: #7992ed;
+  border-color: var(--accent);
 }
 .roster .status {
   max-width: 43%;
@@ -155,6 +156,8 @@ aside .tabs {
   padding: 0 6px;
 }
 aside .tabs button {
+  flex: 1;
+  min-width: 0;
   padding: 10px 4px;
   font-size: 13px;
 }
@@ -173,8 +176,8 @@ aside .tabs button {
 }
 .journal-item blockquote {
   margin: 6px 0;
-  background: #f4f6fa;
-  border-left: 2px solid var(--accent);
+  background: var(--inset);
+  border-left: 2px solid var(--ink-2);
   padding: 6px 9px;
   color: var(--dim);
   font-size: 12px;
@@ -210,244 +213,6 @@ aside .tabs button {
     flex-wrap: wrap;
   }
 }
-:where(html[data-taskflow-theme="dark"]) {
-  body {
-    color-scheme: dark;
-    background: #101620;
-    color: #e1e9f5;
-    --rule: #303e52;
-    --dim: #a7b8d1;
-    --green: #66ddbc;
-    --accent: #9aafff;
-    --surface: #182231;
-    --inset: #212f44;
-  }
-  header,
-  aside,
-  .left,
-  .pm,
-  .confirm,
-  button,
-  input,
-  select,
-  textarea,
-  .card,
-  .card:hover,
-  .fields input:not([type='checkbox']),
-  .fields select,
-  .fields textarea,
-  .composer,
-  .notice {
-    background: var(--surface);
-    color: #e1e9f5;
-    border-color: var(--rule);
-  }
-  button:hover,
-  select:hover,
-  .roster button[aria-current='true'],
-  .tabs button:hover {
-    background: var(--inset);
-    color: #edf4ff;
-  }
-  .card {
-    color: #e1e9f5 !important;
-    border-color: #3c506a;
-  }
-  .card.selected {
-    border-color: #91aaff;
-    outline-color: #789aff33;
-  }
-  .board {
-    background:
-      radial-gradient(#344760 0.8px, transparent 0.9px) 0 0/18px 18px,
-      #111b29;
-  }
-  .face,
-  .ct > .face {
-    background: #34435c;
-    color: #cad9ef;
-  }
-  .face[data-family='gpt'] {
-    background: #54446e;
-  }
-  .face[data-family='deepseek'] {
-    background: #284570;
-  }
-  .stack .face {
-    box-shadow: 0 0 0 2px var(--surface);
-  }
-  .head,
-  .cb,
-  .bottom,
-  .tabs,
-  .line,
-  .journal-item,
-  .node-ops,
-  .budget-detail,
-  .scroll .dep,
-  .role-summary,
-  .journal-controls input {
-    border-color: var(--rule);
-  }
-  .scroll p,
-  .scroll h3,
-  .journal-item summary,
-  .scroll .journal-item p,
-  .cb,
-  .node-cost,
-  .node-cost span:first-child,
-  .journal-controls button,
-  .event time,
-  .journal-item time,
-  .journal-item small,
-  .agent code,
-  .agent span,
-  footer,
-  .meta,
-  small,
-  .tabs button,
-  .bottom button,
-  .file-actions button,
-  .budget-detail,
-  .splits dd {
-    color: #b9cbe4;
-  }
-  .journal-item blockquote,
-  .scroll pre,
-  .agent,
-  .role-summary,
-  .role-summary p,
-  .cost-totals,
-  .budget-detail .cost-totals,
-  .journal-item.command p,
-  .privacy,
-  .chips code,
-  .project-facts,
-  .node-log,
-  .event:hover,
-  .session-line,
-  .usage-panel,
-  .usage-panel summary {
-    background: var(--inset);
-    color: #c5d6ed;
-  }
-  .tabs [aria-pressed='true'],
-  .journal-item b,
-  .event b,
-  .node-title strong {
-    color: var(--accent);
-  }
-  header small,
-  .native-pm,
-  .journal-controls button[aria-pressed='true'],
-  .dep span,
-  .status.running,
-  .status.ready,
-  .status.draft,
-  .running .ct i {
-    background: #283b61;
-    color: #bed1ff;
-  }
-  .done .cb b,
-  .journal-item.peer b,
-  .journal-item.handoff b {
-    color: var(--green);
-  }
-  .status.done,
-  .status.delivered,
-  .done .ct i {
-    color: #85e6cb;
-    background: #173f3c;
-  }
-  .failed .ct i,
-  .status.failed,
-  .status.blocked,
-  .blocked .ct i {
-    background: #532c35;
-    color: #ffbdc4;
-  }
-  .danger,
-  .scroll p.err,
-  .roster em {
-    color: #ffadb1;
-  }
-  .primary {
-    background: #3f60d4;
-    color: white;
-  }
-}
-
-.board .edges {
-  z-index: 0;
-}
-.board .gedit-playground-container.editor {
-  z-index: 1;
-}
-:where(html[data-taskflow-theme="dark"]) {
-  header .native-pm[aria-pressed='false'],
-  .status.waiting,
-  .status.held {
-    background: #253650;
-    color: #c5d7f3;
-    border-color: #3c506a;
-  }
-  .journal-item .face,
-  .stack .face {
-    box-shadow: 0 0 0 1px #435573;
-  }
-}
-
-:where(html[data-taskflow-theme="dark"]) {
-  .session-stream,
-  .current-summary,
-  .budget-box,
-  .budget-head {
-    background: var(--surface);
-    color: #e1e9f5;
-  }
-  .session-counts,
-  .session-feed article > span,
-  .stream-head button[aria-pressed='true'],
-  .budget-total,
-  .budget-box .cost-summary,
-  .budget-box .run-spend,
-  .budget-box .role-rates,
-  .budget-box .assignment,
-  .budget-box .work-timing,
-  .budget-box .schedule {
-    color: #bdd2ff;
-    background: var(--inset);
-  }
-  .session-counts strong,
-  .route-row,
-  .stream-head,
-  .stream-head button,
-  .session-feed article small,
-  .session-feed article time,
-  .session-feed article p,
-  .budget-box .cost-grid,
-  .budget-box .cache-stats,
-  .budget-detail .splits dt {
-    color: #bdd2ec;
-  }
-  .session-feed article {
-    border-color: var(--rule);
-  }
-}
-
-:where(html[data-taskflow-theme="dark"]) {
-  .scroll .dep {
-    background: var(--inset);
-    color: #e1e9f5;
-  }
-  .scroll .dep:hover {
-    background: #304361;
-  }
-  .role-summary strong {
-    color: #b6caff;
-  }
-}
-
 .node-nav {
   display: flex;
   align-items: center;
@@ -461,7 +226,7 @@ aside .tabs button {
   border: 0;
   padding: 7px 6px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--ink-2);
 }
 .node-nav .status {
   text-overflow: ellipsis;
@@ -477,13 +242,13 @@ aside .tabs select {
   align-self: center;
 }
 aside .tabs select:not(:has(option:disabled:checked)) {
-  color: var(--accent);
+  color: var(--ink-2);
   font-weight: 600;
-  background: var(--inset, #edf2ff);
+  background: var(--inset);
 }
 .node-nav, aside .tabs, aside .head { flex-shrink: 0 }
 .node-ops:empty, .role-summary:empty { display: none }
-.inspect-checks { display: flex; margin-top: 12px; color: var(--accent) }
+.inspect-checks { display: flex; margin-top: 12px; color: var(--ink-2) }
 @media (max-width: 859px) {
   /* Keep FlowGram mounted in its original box, including the document scroll offset. */
   html:has(.node-overlay) { overflow: hidden }
@@ -505,5 +270,4 @@ aside .tabs select:not(:has(option:disabled:checked)) {
   .node-overlay .node-title small { display: inline; margin-right: 5px }
   .node-overlay .journal-controls { padding: 3px 8px }
 }
-.node-alert { color: #be4242; padding: 6px 12px; max-height: 18vh; overflow:auto; overflow-wrap:anywhere }
-:where(html[data-taskflow-theme="dark"]) { .node-alert { color:#ffaaaa } }
+.node-alert { color: var(--danger); padding: 6px 12px; max-height: 18vh; overflow:auto; overflow-wrap:anywhere }

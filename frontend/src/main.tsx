@@ -139,6 +139,8 @@ function Card({ node }: WorkflowNodeProps) {
     </WorkflowNodeRenderer>
   )
 }
+const edgeColors = ['#94a3b8', '#0f766e', '#2563eb']
+
 function Edges({ host, vertical }: { host: React.RefObject<HTMLDivElement | null>, vertical:boolean }) {
   const { ns, rows, selected, edit } = useContext(ui)
   const paths = useRef<SVGSVGElement>(null)
@@ -184,7 +186,7 @@ function Edges({ host, vertical }: { host: React.RefObject<HTMLDivElement | null
   }, [host, ns, vertical])
   return (
     <svg className="edges" ref={paths}>
-      {['#a3b4c5', '#0c9587', '#4263de'].map((c, i) => (
+      {edgeColors.map((c, i) => (
         <defs key={i}>
           <marker id={'arrow' + i} markerUnits="userSpaceOnUse" viewBox="0 0 7 7" markerWidth="10" markerHeight="10" refX="6" refY="3.5" orient="auto">
             <path d="M0,0 L7,3.5 L0,7 L1.7,3.5Z" fill={c} />
@@ -200,7 +202,7 @@ function Edges({ host, vertical }: { host: React.RefObject<HTMLDivElement | null
               data-from={k}
               data-to={n.id}
               fill="none"
-              stroke={['#a3b4c5', '#0c9587', '#4263de'][i]}
+              stroke={edgeColors[i]}
               strokeWidth={selected === n.id || selected === k ? 2.1 : 1.7}
               strokeLinejoin="round" strokeLinecap="round"
               strokeDasharray={i === 0 ? '4 5' : undefined}
@@ -300,7 +302,7 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
       }))
       if (!board.clientWidth || !board.clientHeight || board.closest('.node-overlay')) return
       persist({
-        x:config.scrollData.scrollX,y:config.scrollData.scrollY,z:config.zoom,xy,
+        x:config.scrollData.scrollX,y:config.scrollData.scrollY,z:Math.min(2, Math.max(0.1, config.zoom)),xy,
         canvas:{vertical,width:board.clientWidth,height:board.clientHeight},
       })
     }
@@ -309,9 +311,15 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
     events.forEach(k=>board.addEventListener(k,later,true))
     let dragging=false
     const down=()=>{dragging=true}
-    const up=()=>{if(dragging)later();dragging=false}
+    const up = () => {
+      delete board.dataset.panning
+      if (dragging) later()
+      dragging = false
+    }
     board.addEventListener('pointerdown',down,true)
-    window.addEventListener('pointerup',up)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    window.addEventListener('blur', up)
     const firstCapture=view?0:window.setTimeout(capture,400)
     window.addEventListener('pagehide',capture)
     const outside = (e: Event) =>
@@ -342,8 +350,9 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
       void config.scroll({ scrollY: config.scrollData.scrollY + (e.key === 'ArrowUp' ? -64 : 64) }, false)
     }
     const focusCanvas = (e: PointerEvent) => {
-      if (!outside(e) && !(e.target as Element).closest('button, a, [tabindex] *[role=button]'))
-        board.focus({ preventScroll: true })
+      if (outside(e) || (e.target as Element).closest('button, a, [role=button], summary')) return
+      if (e.button === 0 || e.button === 1) board.dataset.panning = '1'
+      board.focus({ preventScroll: true })
     }
     board.addEventListener('wheel', wheel, { capture: true, passive: false })
     board.addEventListener('keydown', keys, true)
@@ -351,7 +360,10 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
     return () => {
       events.forEach(k=>board.removeEventListener(k,later,true))
       board.removeEventListener('pointerdown',down,true)
-      window.removeEventListener('pointerup',up)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+      window.removeEventListener('blur', up)
+      delete board.dataset.panning
       window.removeEventListener('pagehide',capture)
       clearTimeout(timer)
       clearTimeout(firstCapture)
@@ -399,12 +411,14 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
 }
 function Editor({
   p,
+  hasTargetCredits,
   k,
   change,
   select,
   notify,
 }: {
   p: Plan
+  hasTargetCredits: boolean
   k: string
   change: (p: Plan) => void
   select: (s: string) => void
@@ -433,7 +447,7 @@ function Editor({
         <input
           data-field="name"
           maxLength={80}
-          value={p.name}
+          value={p.name ?? ''}
           onChange={(e) => change({ ...p, name: e.target.value })}
         />
       </label>
@@ -442,7 +456,7 @@ function Editor({
         <input
           data-field="title"
           maxLength={48}
-          value={n.title}
+          value={n.title ?? ''}
           onChange={(e) => patch({ title: e.target.value })}
         />
       </label>
@@ -452,7 +466,7 @@ function Editor({
           data-field="task"
           rows={4}
           maxLength={5000}
-          value={n.task}
+          value={n.task ?? ''}
           onChange={(e) => patch({ task: e.target.value })}
           placeholder="说明目标、范围和期望的输出"
         />
@@ -479,8 +493,14 @@ function Editor({
           </label>
         ))}
 
-      <label>并发上限<input value={p.limit??4} type="number" min="1" max="4" onChange={e=>change({...p,limit:Number(e.target.value)})}/></label>
-      <label>预算上限（积分）<input value={p.targetCredits??p.budget??''} type="number" min="0" step="any" placeholder="未指定" onChange={e=>change({...p,budget:e.target.value===''?undefined:Number(e.target.value),targetCredits:!p.targetCredits||e.target.value===''?undefined:Number(e.target.value)})}/></label>
+      <label>并发上限<input value={p.limit ?? ''} placeholder="4" type="number" min="1" max="4" onChange={e=>{
+        const limit = e.target.value === '' ? undefined : e.target.valueAsNumber
+        if (limit === undefined || (Number.isInteger(limit) && limit >= 1 && limit <= 4)) change({...p, limit})
+      }}/></label>
+      <label>预算上限（积分）<input value={p.targetCredits??p.budget??''} type="number" min="0" step="any" placeholder="未指定" onChange={e=>{
+        const budget = e.target.value === '' ? undefined : Number(e.target.value)
+        change({...p, budget, targetCredits: hasTargetCredits ? budget : undefined})
+      }}/></label>
       <small>新增任务由当前经理会话提交。已有动作和必测原样保留，修改说明不会更换执行动作。</small>
       <button className="danger" disabled={p.nodes.length===1} onClick={remove}><Trash2/>删除节点</button>
     </div>
@@ -669,7 +689,7 @@ function Board({s,w,error,warn,refresh,cancel,loading,sessionModel,nativeUsage}:
  {!draft&&<div className="node-nav"><button ref={back} title="关闭详情" onClick={close}><ArrowLeft/>返回拓扑</button>
  <span className={'status '+t.status}>{preview?'待确认':progress(n,rows)}</span></div>}
  <div className="head"><NodeAvatar size={48} node={n} run={run}/><div className="node-title"><small title={n.id}>{n.id} · {role(n)}</small><strong title={taskTitle(n)}>{taskTitle(n)}</strong><small>{identity(n,run)}</small></div></div>
- {draft?<Editor p={draft} k={n.id} change={edit} select={choose} notify={warn}/>:<>
+ {draft?<Editor p={draft} hasTargetCredits={s.plan.targetCredits != null} k={n.id} change={edit} select={choose} notify={warn}/>:<>
  <div className="tabs">{['任务','交流','产物'].map(x=><button key={x} aria-pressed={tab===x} onClick={()=>choose(n.id,x)}>{x}</button>)}
  <select aria-label="更多节点信息" value={['任务','交流','产物'].includes(tab)?'':tab} onChange={e=>choose(n.id,e.target.value)}>
  <option value="" disabled>更多</option>{['用量','验收','记录','事件'].map(x=><option key={x}>{x}</option>)}</select></div>

@@ -7,7 +7,7 @@ def wait_for(engine,arg):
     need(type(seconds)==int and 0<=seconds<=15 and type(park)==bool,'wait_bounds')
     until=time.monotonic()+(480 if park else seconds)
     while True:
-        with engine.tx() as db:
+        with engine.ro() as db:
             s=engine.get(db,arg['id'])
             if 'v' in arg:need(type(arg['v'])==int and arg['v']==s['v'],'stale')
             if s['phase']!='running' or s.get('held') or any(x['manual'] for x in s['active'].values()) or time.monotonic()>=until:
@@ -46,13 +46,20 @@ def recovery(engine,s,arg):
     p=copy.deepcopy(s['plan']);target=next(x for x in p['nodes'] if x['id']==i)
     if action=='takeover':
         need(not p.get('managerZero') or not paths,'manager_zero')
+        need(n.get('kind')!='verify' and ('workspace' not in n or paths),'weakened')
         edits=arg.get('edits',{})
         if 'files' in arg:
             edits={r['path']:r['content'] if 'content' in r else {'find':r['find'],'replace':r['replace']} for r in arg['files']}
         need(set(edits)==set(paths),'scope')
         value={k:amend(failed.get(k),v) for k,v in edits.items()} if paths else arg['value']
         target.update(who='manager',action=dict(op='literal',value=value))
-        for k in ('provider','model','effort','credits','fallbacks','routing'):target.pop(k,None)
+        if target.get('checkout'):
+            # Binary inputs are only legal on workspace checkouts.
+            target['read']=[k for k in target['read'] if not p['refs'][k].get('asset')]
+        for k in ('provider','model','effort','credits','fallbacks','routing','workspace','checkout'):target.pop(k,None)
+        if 'workspace' in target.get('tools',[]):
+            target['tools']=[t for t in target['tools'] if t!='workspace']
+            if not target['tools']:target.pop('tools')
         need(not p.get('explicit') and not p.get('override'),'explicit_constraint')
     elif action=='upgrade':
         need(n.get('provider'),'upgrade_scope')

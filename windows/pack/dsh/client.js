@@ -3,6 +3,7 @@ window.__ModuleLoader__.load({id:'dsh-taskflow-local',factory(require){
  function apply(ctx){
    function App({getSession}){
      const tid=getSession(),frame=React.useRef(null),[issue,setIssue]=React.useState('')
+     const [attempt, setAttempt] = React.useState(0)
      React.useEffect(()=>{
        const controller=new AbortController()
        const same=()=>!controller.signal.aborted&&ctx.sidebarRight.commandTarget(null)?.sessionId===tid
@@ -74,10 +75,12 @@ window.__ModuleLoader__.load({id:'dsh-taskflow-local',factory(require){
           }catch(err){if(same())e.source.postMessage({jsonrpc:'2.0',id,error:{message:err.message}},'*')}
        }
        window.addEventListener('message',receive)
-       api(null).then(x=>{if(same()){setIssue('');frame.current.srcdoc=x.html.replace('<head>','<head><meta name="taskflow-dsh">')}}).catch(err=>{if(same())setIssue(err.message)})
+       api(null).then(x=>{if (same() && frame.current) {setIssue('');frame.current.srcdoc=x.html.replace('<head>','<head><meta name="taskflow-dsh">')}}).catch(err=>{if(same())setIssue(err.message)})
        return ()=>{controller.abort();offTheme?.();offBinding?.();offModel?.();offUsage?.();window.removeEventListener('message',receive)}
-     },[tid])
-     return h(React.Fragment,null,issue,h('iframe',{key:tid,ref:frame,sandbox:'allow-scripts',title:'任务拓扑',style:{width:'100%',height:'100%',border:0}}))
+     },[tid, attempt])
+     return h(React.Fragment,null,
+       issue && h('div', null, issue, h('button', { type: 'button', onClick: () => setAttempt(n => n + 1) }, '重新加载')),
+       h('iframe',{key:tid,ref:frame,sandbox:'allow-scripts',title:'任务拓扑',style:{width:'100%',height:'100%',border:0}}))
    }
    ctx.effect(()=>ctx.sidebarRightTabs.register({id,kind:id,title:()=>'任务拓扑',guide:[{id,order:21,title:()=>'任务拓扑',description:()=>'当前会话的依赖、核验和交付',icon:()=>h('span',null,'◩')}]}),'Taskflow')
    for(const [name,component] of [['sidebar.right.pane.tab',App],['sidebar.right.pane.tab.title',()=>h('span',null,'任务拓扑')]]){

@@ -8,8 +8,10 @@ def birth(pid):
     dll.OpenProcess.restype=w.HANDLE
     h=dll.OpenProcess(0x101000,False,pid)
     if not h:
-        if ctypes.get_last_error()==87:return None
-        raise ctypes.WinError(ctypes.get_last_error())
+        error=ctypes.get_last_error()
+        # A recycled PID may now belong to a privileged process.
+        if pid!=os.getpid() and error in (5,87):return None
+        raise ctypes.WinError(error)
     handle=w.HANDLE(h)
     try:
         if dll.WaitForSingleObject(handle,0)==0:return None

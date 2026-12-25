@@ -50,6 +50,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -241,6 +244,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -422,6 +428,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -594,6 +603,9 @@
           "type": "string"
         },
         "preview": {
+          "type": "boolean"
+        },
+        "rebase": {
           "type": "boolean"
         },
         "compact": {
@@ -770,6 +782,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -942,6 +957,9 @@
           "type": "string"
         },
         "preview": {
+          "type": "boolean"
+        },
+        "rebase": {
           "type": "boolean"
         },
         "compact": {
@@ -1118,6 +1136,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -1290,6 +1311,9 @@
           "type": "string"
         },
         "preview": {
+          "type": "boolean"
+        },
+        "rebase": {
           "type": "boolean"
         },
         "compact": {
@@ -1466,6 +1490,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -1638,6 +1665,9 @@
           "type": "string"
         },
         "preview": {
+          "type": "boolean"
+        },
+        "rebase": {
           "type": "boolean"
         },
         "compact": {
@@ -1814,6 +1844,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -1986,6 +2019,9 @@
           "type": "string"
         },
         "preview": {
+          "type": "boolean"
+        },
+        "rebase": {
           "type": "boolean"
         },
         "compact": {
@@ -2162,6 +2198,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -2334,6 +2373,9 @@
           "type": "string"
         },
         "preview": {
+          "type": "boolean"
+        },
+        "rebase": {
           "type": "boolean"
         },
         "compact": {
@@ -2510,6 +2552,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -2682,6 +2727,9 @@
           "type": "string"
         },
         "preview": {
+          "type": "boolean"
+        },
+        "rebase": {
           "type": "boolean"
         },
         "compact": {
@@ -2858,6 +2906,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -3030,6 +3081,9 @@
           "type": "string"
         },
         "preview": {
+          "type": "boolean"
+        },
+        "rebase": {
           "type": "boolean"
         },
         "compact": {
@@ -3206,6 +3260,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -3378,6 +3435,9 @@
           "type": "string"
         },
         "preview": {
+          "type": "boolean"
+        },
+        "rebase": {
           "type": "boolean"
         },
         "compact": {
@@ -3554,6 +3614,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -3726,6 +3789,9 @@
           "type": "string"
         },
         "preview": {
+          "type": "boolean"
+        },
+        "rebase": {
           "type": "boolean"
         },
         "compact": {
@@ -3902,6 +3968,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -4076,6 +4145,9 @@
         "preview": {
           "type": "boolean"
         },
+        "rebase": {
+          "type": "boolean"
+        },
         "compact": {
           "type": "boolean"
         },
@@ -4248,6 +4320,9 @@
           "type": "string"
         },
         "preview": {
+          "type": "boolean"
+        },
+        "rebase": {
           "type": "boolean"
         },
         "compact": {

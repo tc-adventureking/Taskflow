@@ -1,48 +1,77 @@
 import {spawn} from 'node:child_process'
 import {existsSync,readFileSync} from 'node:fs'
-import {resolve,isAbsolute} from 'node:path'
+import {dirname,resolve,isAbsolute} from 'node:path'
 import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
 export const inject=['webServer','tools']
 const local=fileURLToPath(new URL('.',import.meta.url))
 const load=f=>JSON.parse(readFileSync(resolve(local,f),'utf8'))
-const portable=existsSync(resolve(local,'../bundle.json'))
-const runtime=resolve(local,portable?'../src':'../../../p1/codex/plugins/taskflow/src')
-const allowed=new Set('SYSTEMROOT WINDIR SYSTEMDRIVE PATH PATHEXT COMSPEC PROGRAMFILES PROGRAMDATA USERPROFILE TEMP TMP LOCALAPPDATA APPDATA'.split(' '))
-function connect(session,workspace){
+const portable=existsSync(resolve(local,'runtime.json'))
+const runtime=resolve(local,'../../../p1/codex/plugins/taskflow/src')
+const board=portable?resolve(local,existsSync(resolve(local,'board.html'))?'board.html':'../src/board.html'):resolve(runtime,'board.html')
+const allowed=new Set('SYSTEMROOT WINDIR SYSTEMDRIVE PATH PATHEXT COMSPEC PROGRAMFILES PROGRAMDATA USERPROFILE TEMP TMP LOCALAPPDATA APPDATA TF_ENABLE_MODEL TF_CHAT_PORT TF_CHAT_MODEL TF_CHAT_MODELS TF_CHAT_CATALOG TF_TEST_ROOT'.split(' '))
+const childCap=8
+const live=child=>child.exitCode===null&&child.signalCode===null&&!child.killed&&!child.stdin.destroyed
+function connect(session,workspace,trim){
  const {command,args}=portable?load('runtime.json'):{
    command:'python.exe',args:['-I','-B','-X','utf8',resolve(runtime,'server.py'),'--plugin','--root',workspace]
  }
+ const server=portable && args.find(a=>/(^|[\\/])server\.py$/i.test(a))
+ const cwd=!portable?runtime:server?dirname(resolve(local,server)):existsSync(resolve(local,'../src'))?resolve(local,'../src'):local
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>allowed.has(key.toUpperCase())))
- const child=spawn(command,[...args,'--session','dsh/'+session],{cwd:runtime,env,windowsHide:true,stdio:['pipe','pipe','ignore']})
+ const child=spawn(command,[...args,'--session','dsh/'+session],{cwd,env,windowsHide:true,stdio:['pipe','pipe','ignore']})
  let seq=0
  const pending=new Map()
  createInterface({input:child.stdout}).on('line',line=>{
-    const result=JSON.parse(line),q=pending.get(result.id)
+    let result
+    try{result=JSON.parse(line)}catch{return}
+    if(!result||typeof result!=='object')return
+    const q=pending.get(result.id)
     if(!q)return
     pending.delete(result.id);clearTimeout(q.timer)
-    if(result.error||result.result?.isError)q.reject(Error(result.error?.message||result.result.content[0].text))
-    else q.resolve(result.result.content[0].text)
+    const text=result.result?.content?.[0]?.text
+    if(result.error||result.result?.isError){
+       const message=result.error?.message||text
+       q.reject(Error(typeof message==='string'&&message||'MCP 错误'))
+    }else if(typeof text!=='string')q.reject(Error('MCP 响应格式无效'))
+    else q.resolve(text)
  })
  const finish=()=>{for(const q of pending.values()){clearTimeout(q.timer);q.reject(Error('MCP 连接中断'))}pending.clear()}
  child.on('close',finish);child.on('error',finish);child.stdin.on('error',finish)
- return {child,workspace,invoke(name,args){
+ return {child,workspace,get inFlight(){return pending.size},invoke(name,args){
+   if(!live(child))return Promise.reject(Error('MCP 连接中断'))
    return new Promise((resolve,reject)=>{
     const id=++seq,timer=setTimeout(()=>{pending.delete(id);reject(Error('等待 MCP 超时'))},name==='taskflow_delivery'?490000:60000)
     pending.set(id,{timer,resolve,reject})
     child.stdin.write(JSON.stringify({id,jsonrpc:'2.0',method:'tools/call',params:{name,arguments:args}})+'\n')
-   })
+   }).finally(()=>{if(!pending.size)trim()})
  }}
 }
 export function apply(ctx){
  const sessions=new Map()
+ let clock=0
+ function trim(current){
+    if(sessions.size<=childCap)return
+    const active=[...sessions.values()].filter(s=>s.child&&live(s.child))
+    if(active.length<=childCap)return
+    const idle=active.filter(s=>s!==current&&!s.inFlight).sort((a,b)=>a.lastUsed-b.lastUsed)
+    for(const s of idle.slice(0,active.length-childCap)){
+       if(s.child.kill())sessions.set(s.id,{workspace:s.workspace})
+    }
+ }
  function service(id,cwd){
     if(!id||typeof id!=='string')throw Error('会话不可用')
     const last=sessions.get(id)
     const workspace=cwd??last?.workspace
     if(!portable && (!workspace || !isAbsolute(workspace) || (last && workspace!==last.workspace)))throw Error('需要固定的 DSH 项目目录')
-    if(!last||last.child.exitCode!==null||last.child.signalCode!==null)sessions.set(id,connect(id,workspace))
-    return sessions.get(id)
+    const entry=last?.child&&live(last.child)?last:connect(id,workspace,trim)
+    entry.lastUsed=++clock
+    if(entry!==last){
+       entry.id=id
+       sessions.set(id,entry)
+       trim(entry)
+    }
+    return entry
  }
  for(const t of load('tools.json')){
     if(t.name==='taskflow_panel')continue
@@ -68,9 +97,9 @@ export function apply(ctx){
        const {id,query}=JSON.parse(all)
        if(!sessions.has(id))throw Error('请先在此会话调用 taskflow_open')
        res.setHeader('Content-Type','application/json')
-       if(query===null)return res.end(JSON.stringify({html:readFileSync(resolve(runtime,'board.html'),'utf8')}))
+       if(query===null)return res.end(JSON.stringify({html:readFileSync(board,'utf8')}))
        res.end(await service(id).invoke('taskflow_panel',query))
     }catch(e){res.statusCode=403;res.end(JSON.stringify({error:e.message}))}
  }})
- ctx.effect(()=>()=>{stop();for(const {child} of sessions.values())child.kill();sessions.clear()},'Taskflow')
+ ctx.effect(()=>()=>{stop();for(const {child} of sessions.values())child?.kill();sessions.clear()},'Taskflow')
 }

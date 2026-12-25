@@ -4,7 +4,7 @@ from planner import need,Refusal,check,digest,dump,decide,available,amount,re
 from unit import run,execute
 from lifecycle import account,totals,route,can_afford,guard_tests,amend
 import routing,provider,visible,controls,leases,workspace,references
-from gates import trusted_test,validate_node
+from gates import trusted_test,validate_node,validate_plan
 
 HOME=Path(__file__).resolve().parent
 def uid():return uuid.uuid4().hex
@@ -62,6 +62,7 @@ def snapshot(root,p):
             outputs[key]=current(clean(root,key))
     for x in outputs:
         need(not any(y.casefold().startswith(x.casefold()+'/') for y in outputs),'owner')
+    validate_plan(p)
     visible.check(p,outputs)
     return refs,outputs
 def assertions(spec,data):
@@ -140,12 +141,14 @@ def integrate(s,n,job,result,a):
         s.setdefault('failed',{})[a['id']]=files
         a['error']=error;return
     s['done'][n['id']]=dict(value=v,files=files,sha=a['output'],input=a['input'],attempt=a['id'],v=s['v'])
-def retain(s,p,refs):
+def retain(s,p,refs,drifted=()):
     old={n['id']:n for n in s['plan']['nodes']}
+    drifted_set=set(drifted)
     kept={}
     for _ in p['nodes']:
         for n in p['nodes']:
             i=n['id']
+            if not drifted_set.isdisjoint(n.get('files',[])):continue
             if digest(n)!=digest(old.get(i)) or i not in s['done'] or not set(n.get('needs',[]))<=kept.keys():continue
             if digest(p.get('contract'))!=digest(s['plan'].get('contract')):continue
             if s['done'][i]['sha']!=digest([s['done'][i]['value'],s['done'][i]['files']]):continue
@@ -164,19 +167,33 @@ class Engine:
         self.store.mkdir(parents=True,exist_ok=True)
         self.session=digest([session,str(self.root)])
         self.db=self.store/'ledger.db'
+        with self.connection() as db:
+            db.execute('PRAGMA journal_mode=WAL').fetchone()
         self.owner=uid()
         self.birth=leases.birth(os.getpid())
         with self.tx() as db:
             db.execute('create table if not exists panel_positions(run text primary key,v integer,sequence integer,position text)')
             db.execute('create table if not exists runs(id text primary key,owner text,body text)')
     @contextlib.contextmanager
+    def connection(self):
+        with contextlib.closing(sqlite3.connect(self.db,timeout=30)) as db:
+            db.execute('PRAGMA busy_timeout=30000')
+            yield db
+    @contextlib.contextmanager
     def tx(self):
-        db=sqlite3.connect(self.db,timeout=10)
-        try:
+        with self.connection() as db:
             db.execute('begin immediate')
             yield db
             db.commit()
-        finally:db.close()
+    @contextlib.contextmanager
+    def ro(self):
+        if not hasattr(self,'db'):
+            with self.tx() as db:yield db
+            return
+        with self.connection() as db:
+            db.execute('PRAGMA query_only=ON')
+            db.execute('begin deferred')
+            yield db
     def get(self,db,key):
         row=db.execute('select body from runs where id=? and owner=?',(key,self.session)).fetchone()
         need(row,'session')
@@ -208,28 +225,32 @@ class Engine:
                 if any(current(clean(self.root,k))!=t for k,t in collect(s).items()):v['phase']='drift'
             except (OSError,ValueError):v['phase']='drift'
         return v
-    def propose(self,s,p,preview):
+    def propose(self,s,p,preview,*,rebase=False):
+        drifted=[]
         refs,base=snapshot(self.root,p)
         if s['v']:
             need(not s.get('pending'),'pending_delivery')
             guard_tests(s['plan'],p)
+            delivered=collect(s) if s['phase']=='delivered' else {}
+            drifted=[k for k in base if k in s['base'] and base[k]!=delivered.get(k,s['base'][k])]
+            if drifted:
+                need(rebase is True,'conflict')
+                preview=True
             s['versions'].append(dict(v=s['v'],plan=s['plan'],revision=s['revision'],done=s['done']))
         if any(n.get('provider') for n in p['nodes']):
             need(p.get('authorizeModels') is True,'model_authorization')
         
-        kept=retain(s,p,refs) if s['v'] else {}
+        kept=retain(s,p,refs,drifted) if s['v'] else {}
         decision=workspace.check_plan(self.store,p,decide(p,kept))
         if s['v']:
             leases.revoke(s,list(s['active']),'superseded')
-            for k in base:
-                if k in s['base']:base[k]=collect(s).get(k,s['base'][k]) if s['phase']=='delivered' else s['base'][k]
         s.update(v=s['v']+1,held=[],plan=p,decision=decision,refs=refs,base=base,done=kept,active={},checks=[],revision=None,error=None)
         s['retryApproved']={}
         s.pop('observation',None);s.pop('challenge',None)
         if p.get('visibleRequired') and not p.get('visible'):
             decision.update(block='visible_host_unavailable',recover='provide a visible panel test with file, button, watch, expected')
         s['phase']='blocked' if 'block' in decision else 'approval' if preview or p.get('confirm') or p.get('authorizeModels') or p.get('authorizeWorkspace') else 'running'
-        note(s,'plan',decision=decision,managerReason=p.get('managerReason'),phase=s['phase'],retained=list(kept),inputs=bindings(p,refs))
+        note(s,'plan',decision=decision,managerReason=p.get('managerReason'),phase=s['phase'],retained=list(kept),rebased=drifted,inputs=bindings(p,refs))
     def prepare(self,s,rollback):
         need(not s.get('pending'),'pending_delivery')
         if rollback:
@@ -302,7 +323,8 @@ class Engine:
             if arg.get('confirm'):plan['confirm']=True
             if 'files' in arg:
                 need(not set(arg['files'])-{k for n in plan['nodes'] for k in n.get('files',[])},'file_scope')
-        with self.tx() as db:
+        transaction=self.ro if op in ('history','status','context','view_load') else self.tx
+        with transaction() as db:
             if op=='history' and 'id' not in arg:
                 return [dict(id=x['id'],phase=self.public(x)['phase'],v=x['v'],name=x['plan'].get('name')) for b, in db.execute('select body from runs where owner=? order by rowid desc',(self.session,)) if (x:=json.loads(b))]
             if op=='context':
@@ -347,7 +369,7 @@ class Engine:
                             decisionRequest=routing.request(prior) if prior else None)
             if op in ['start','propose']:
                 s=dict(id=uid(),v=0,events=[],attempts=[],mail=[],usage=[],versions=[],deliveries=[],created=clock())
-                self.propose(s,arg['plan'],op=='propose' or arg.get('preview',False))
+                self.propose(s,arg['plan'],op=='propose' or arg.get('preview',False),rebase=arg.get('rebase') is True)
             else:
                 s=self.get(db,arg['id'])
                 if op in ('status','history','delivery'):
@@ -373,7 +395,7 @@ class Engine:
                     answer=controls.recovery(self,s,arg)
                     if answer is not None:return answer
                     note(s,'recovery',action=arg['action'],reason=arg['reason'],node=arg['node'])
-                elif op=='revise':self.propose(s,arg['plan'],True)
+                elif op=='revise':self.propose(s,arg['plan'],True,rebase=arg.get('rebase') is True)
                 elif op=='concern':
                     need(s['phase'] in ('running','review','conflict','repair') and arg.get('text'),'phase')
                     s.setdefault('concerns',[]).append(arg['text'])
@@ -493,11 +515,13 @@ class Engine:
             self.pump(key)
         timer=threading.Timer(.12,again);timer.daemon=True;timer.start()
     def launch(self,key,n,a,job):
+        revoked=False
         try:
             if n.get('provider') or a['role']=='manager':
                 with self.tx() as db:
                     s=self.get(db,key)
-                    need(s['active'].get(n['id'],{}).get('id')==a['id'],'revoked_before_start')
+                    revoked=s['active'].get(n['id'],{}).get('id')!=a['id']
+                    need(not revoked,'revoked_before_start')
                     if n.get('provider'):
                         other={i:x for i,x in s['active'].items() if i!=n['id']}
                         trial=dict(s,active=other,attempts=[x for x in s['attempts'] if x['id']!=a['id']])
@@ -534,7 +558,9 @@ class Engine:
                     if proc.poll() is None:proc.kill();proc.wait()
                 result=json.loads(raw)
                 need(proc.returncode==0,'process')
-        except Exception as e:result=dict(error=str(e)[:150])
+        except Exception as e:
+            result=dict(error=str(e)[:150])
+            if revoked and n.get('provider'):result['notSent']=True
         self.finish(key,n,a,job,result)
     def finish(self,key,n,a,job,result):
         with self.tx() as db:
@@ -552,6 +578,7 @@ class Engine:
                 retired=s.get('draining',{}).pop(a['id'],{})
                 row=next(x for x in s['attempts'] if x['id']==a['id'])
                 row.update(end=clock(),pid=result.get('pid',retired.get('workerPid')))
+                if n.get('provider') and result.get('notSent'):row['notSent']=True
                 note(s,'late',attempt=a['id']);self.save(db,s)
                 return self.watch_release(key)
             del s['active'][i]

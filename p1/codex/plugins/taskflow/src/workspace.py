@@ -68,9 +68,14 @@ def permission(store,n):
     need((rec['access']=='write')==bool(n.get('files')),'tool_access')
     return entry
 def check_plan(store,p,decision):
+    affected=[]
     for n in p['nodes']:
-        if 'workspace' in n and permission(store,n) is None:
-            decision.update(block='tool_unavailable',affected=[n['id']],recover='restore same grant and resume for fresh approval')
+        if 'workspace' not in n:continue
+        try:allowed=permission(store,n)
+        except (ValueError,KeyError,OSError):allowed=None
+        if allowed is None:affected.append(n['id'])
+    if affected:
+        decision.update(block='tool_unavailable',affected=affected,recover='restore same grant and resume for fresh approval')
     return decision
 def prepare(store,cwd,n,job):
     entry=permission(store,n)

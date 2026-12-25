@@ -30,9 +30,9 @@ main:not(.inspect) aside {
 }
 .pm {
   flex-direction: column;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--rule);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -42,26 +42,26 @@ main:not(.inspect) aside {
   align-items: center;
   padding: 10px 12px;
   gap: 7px;
-  border-bottom: 1px solid #e7ebf3;
+  border-bottom: 1px solid var(--rule);
 }
 .pm-top button,
 .dismiss,
 .node-x {
   border: 0;
   padding: 5px;
-  color: #61708b;
+  color: var(--dim);
 }
 .pm-top button[aria-pressed='true'],
 .pm-toggle[aria-pressed='true'] {
-  color: #3552c4;
-  background: #edf2ff;
+  color: var(--ink-2);
+  background: var(--surface-active);
 }
 .avatar {
   display: grid;
   place-items: center;
-  border-radius: 10px;
-  background: #e4eaff;
-  color: #3754ca;
+  border-radius: var(--r-md);
+  background: var(--surface-active);
+  color: var(--ink-2);
   height: 34px;
   width: 34px;
   flex-shrink: 0;
@@ -73,7 +73,7 @@ main:not(.inspect) aside {
 .pm-top small,
 .pm small {
   display: block;
-  color: #667894;
+  color: var(--dim);
   font-size: 11px;
 }
 .pm-top > div:nth-child(2) {
@@ -108,7 +108,7 @@ main:not(.inspect) aside {
   user-select: text;
 }
 .welcome p {
-  color: #566b85;
+  color: var(--dim);
   margin-bottom: 22px;
 }
 .welcome button {
@@ -117,11 +117,11 @@ main:not(.inspect) aside {
   justify-content: space-between;
   padding: 10px 12px;
   text-align: left;
-  color: #324566;
-  background: #f9fbff;
+  color: var(--ink-2);
+  background: var(--inset);
 }
 .welcome button:hover {
-  background: #eef3ff;
+  background: var(--surface-hover);
 }
 .bubble {
   flex-direction: column;
@@ -131,16 +131,16 @@ main:not(.inspect) aside {
 .bubble > span {
   font-size: 11px;
   font-weight: 550;
-  color: #71819b;
+  color: var(--dim);
 }
 .bubble.user {
   align-items: flex-end;
 }
 .bubble.user p {
   padding: 10px 12px;
-  border-radius: 13px 13px 3px 13px;
-  background: #edf2ff;
-  color: #213c77;
+  border-radius: var(--r-lg) var(--r-lg) 3px var(--r-lg);
+  background: var(--surface-active);
+  color: var(--ink-2);
 }
 .bubble.pm {
   display: flex;
@@ -150,7 +150,7 @@ main:not(.inspect) aside {
   border-radius: 0;
 }
 .bubble.frompm p {
-  color: #263852;
+  color: var(--ink);
 }
 .pm .proposal,
 .pm-note {
@@ -160,10 +160,10 @@ main:not(.inspect) aside {
   gap: 10px;
   max-width: 100%;
   text-align: left;
-  background: #f3f6fe;
-  color: #3751b2;
+  background: var(--inset);
+  color: var(--ink-2);
   padding: 12px;
-  border-color: #d3defc;
+  border-color: var(--rule);
 }
 .proposal div {
   flex: 1;
@@ -174,19 +174,19 @@ main:not(.inspect) aside {
   margin-top: 4px;
 }
 .pm-note {
-  background: #fff9ec;
-  color: #855317;
-  border-color: #f3dfb6;
+  background: var(--review-bg);
+  color: var(--review);
+  border-color: var(--rule);
   overflow-wrap: anywhere;
 }
 .pm-note.complete {
-  background: #effaf7;
-  color: #097a67;
-  border-color: #cceae3;
+  background: var(--done-bg);
+  color: var(--done);
+  border-color: var(--done-bg);
 }
 .thinking {
   gap: 8px;
-  color: var(--accent);
+  color: var(--ink-2);
   align-items: center;
   font-size: 12px;
 }
@@ -202,14 +202,14 @@ main:not(.inspect) aside {
   padding: 10px;
   margin: 10px 12px 13px;
   flex-direction: column;
-  border: 1px solid #cdd7e9;
-  border-radius: 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-lg);
   gap: 5px;
-  box-shadow: 0 2px 6px #19265708;
+  box-shadow: var(--shadow);
 }
 .composer:focus-within {
-  border-color: #7f94f4;
-  box-shadow: 0 0 0 3px #eaf0ff;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
 }
 .composer textarea {
   resize: none;
@@ -228,7 +228,7 @@ main:not(.inspect) aside {
   justify-content: space-between;
 }
 .composer .primary {
-  border-radius: 9px;
+  border-radius: var(--r-md);
   padding: 7px;
 }
 .quoted {
@@ -236,8 +236,8 @@ main:not(.inspect) aside {
   text-align: left;
   overflow-wrap: anywhere;
   justify-content: space-between;
-  color: #3450a9;
-  background: #f3f6ff;
+  color: var(--ink-2);
+  background: var(--inset);
   border: 0;
 }
 .node-ops {
@@ -259,28 +259,16 @@ main:not(.inspect) aside {
   align-items: center;
   gap: 7px;
   font-size: 12px;
-  color: #087662;
+  color: var(--done);
   padding: 10px 0;
 }
-.status.held {
-  background: #fff2cd;
-  color: #92600b;
-}
-.card.held {
-  border-color: #dbaa45;
-}
-.tabs {
-  gap: 14px;
-  padding: 0 15px;
+.card.held:not(.selected) {
+  border-color: var(--review);
 }
 .delta {
   font-size: 12px;
-  color: #4054ab;
+  color: var(--ink-2);
   font-weight: 600;
-}
-.confirm {
-  max-height: 85vh;
-  overflow: auto;
 }
 .confirm ul {
   max-height: 34vh;
@@ -294,7 +282,7 @@ main:not(.inspect) aside {
 }
 .node-log {
   padding: 10px 0;
-  border-bottom: 1px solid #e0e6ee;
+  border-bottom: 1px solid var(--rule);
 }
 .node-log small {
   color: var(--dim);
@@ -402,9 +390,9 @@ main:not(.inspect) aside {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: #3455b3;
-  background: #edf2ff;
-  border-radius: 7px;
+  color: var(--ink-2);
+  background: var(--surface-active);
+  border-radius: var(--r-sm);
   font-size: 12px;
   padding: 5px 8px;
   white-space: nowrap;
@@ -433,17 +421,17 @@ main:not(.inspect) aside {
   font-size: 12px;
   border: 0;
   padding: 6px 9px;
-  color: #4a617d;
+  color: var(--ink-2);
 }
 .journal-controls button[aria-pressed='true'] {
-  color: #2b49b1;
-  background: #eef2ff;
+  color: var(--ink-2);
+  background: var(--inset);
   font-weight: 600;
 }
 .journal-controls input {
   width: 100%;
   border: 1px solid var(--rule);
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   padding: 6px 8px;
   font-size: 12px;
 }
@@ -452,7 +440,7 @@ main:not(.inspect) aside {
 }
 .journal-item {
   padding: 12px 0;
-  border-bottom: 1px solid #e6eaf2;
+  border-bottom: 1px solid var(--rule-subtle);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -464,21 +452,21 @@ main:not(.inspect) aside {
 }
 .journal-item b {
   font-size: 13px;
-  color: #3652ad;
+  color: var(--ink-2);
 }
 .journal-item.peer b,
 .journal-item.handoff b {
-  color: #067a68;
+  color: var(--done);
 }
 .journal-item small,
 .journal-item time {
   font-size: 11px;
-  color: #62738a;
+  color: var(--dim);
 }
 .journal-item summary {
   cursor: pointer;
   line-height: 1.6;
-  color: #304c6d;
+  color: var(--ink-2);
   margin-top: 7px;
 }
 .scroll .journal-item p {
@@ -488,7 +476,7 @@ main:not(.inspect) aside {
   font-size: 13px;
 }
 .journal-item.command p {
-  background: #f2f5fb;
+  background: var(--inset);
   font:
     12px/1.5 Consolas,
     monospace;

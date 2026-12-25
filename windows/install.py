@@ -117,7 +117,8 @@ def main():
             data=Path(m['data']);data.mkdir(parents=True,exist_ok=True);(data/'.taskflow-data').touch()
             cmd=command(d,m)
             emit(d/'dsh/runtime.json',cmd)
-            emit(d/'codex/.mcp.json',{'mcpServers':{'taskflow-rewrite':dict(command=cmd['command'],args=cmd['args']+['--codex'])}})
+            emit(d/'codex/.mcp.json',{'mcpServers':{'taskflow-rewrite':dict(command=cmd['command'],args=cmd['args']+['--codex'],
+                tool_timeout_sec=510,env_vars=['TF_ENABLE_MODEL','TF_CHAT_PORT','TF_CHAT_MODEL','TF_CHAT_MODELS','TF_CHAT_CATALOG','TF_TEST_ROOT'])}})
             m['releases'].append(dict(dir=new,files=manifest(d)))
             m.update(active=new,version=b['version'])
             entry(dest,m)
