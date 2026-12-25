@@ -14,7 +14,13 @@
       ],
       "env_vars": [
         "TASKFLOW_WORKSPACE",
-        "LOCALAPPDATA"
+        "LOCALAPPDATA",
+        "TF_ENABLE_MODEL",
+        "TF_CHAT_PORT",
+        "TF_CHAT_MODEL",
+        "TF_CHAT_MODELS",
+        "TF_CHAT_CATALOG",
+        "TF_TEST_ROOT"
       ],
       "tool_timeout_sec": 510
     }

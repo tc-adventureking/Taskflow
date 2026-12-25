@@ -36,7 +36,7 @@ def view(db,s,op,arg):
         return type(v) in (int,float) and lower<=v<=upper
     invalid='view_invalid'
     need(isinstance(pos,dict) and set(pos)-{'tab','detail','all'}=={'x','y','z','scroll','selected','expanded','xy'},invalid)
-    need(number(pos['x']) and number(pos['y']) and number(pos['z'],.2,2) and number(pos['scroll'],0,1e8),invalid)
+    need(number(pos['x']) and number(pos['y']) and number(pos['z'],.1,2) and number(pos['scroll'],0,1e8),invalid)
     need(pos.get('tab','任务') in ('任务','交流','产物','用量','验收','记录','事件'),invalid)
     need(all(type(pos.get(k,False)) is bool for k in ('detail','all')),invalid)
     keys={n['id'] for n in s['plan']['nodes']}

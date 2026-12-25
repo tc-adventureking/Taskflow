@@ -13,6 +13,7 @@ def request(job,n):
             dict(role='user',content=dump(prompt))])
         if n.get('effort'):body['reasoning_effort']=n['effort']
         try:conn.request('POST','/v1/chat/completions',dump(body).encode(),{'Content-Type':'application/json'})
+        except ConnectionRefusedError:return dict(error="model_transport",notSent=True)
         except (OSError,http.client.HTTPException):return dict(error='model_transport',usage=dict(requests=1))
         observed=dict(usage=dict(requests=1))
         try:

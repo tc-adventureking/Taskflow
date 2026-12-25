@@ -33,5 +33,23 @@ def validate_node(n):
         if t.get('suite'):need('unittest' in n.get('tools',[]),'test_capability')
         for c in t.get('checks',[]):validate_expr(c.get('expr'),keys|{'self'})
     need(set(n.get('tools',[]))<=detected()|({'workspace'} if 'workspace' in n else set()),'tool_scope')
+def validate_plan(p):
+    keys={n['id'] for n in p['nodes']}|{'file:'+k for n in p['nodes'] for k in n.get('files',[])}
+    required=p.get('required',[])
+    tests=p.get('tests',[])
+    need(isinstance(required,list) and all(isinstance(k,str) for k in required),'required')
+    need(len(set(required))==len(required),'duplicate')
+    need(isinstance(tests,list) and all(isinstance(t,dict) for t in tests),'tests')
+    for name in required:
+        need(sum(t.get('id')==name for t in tests)==1,'missing_test')
+    for t in tests:
+        need(isinstance(t.get('id'),str) and t['id'],'missing_test')
+        if 'suite' in t:
+            need('unittest' in detected(),'test_capability')
+            need(isinstance(t['suite'],str) and re.fullmatch(r'[a-zA-Z0-9_]+',t['suite'])
+                 and isinstance(t.get('case'),str) and re.fullmatch(r'\w+\.\w+',t['case']),'test_identity')
+        checks=t.get('checks',[])
+        need(isinstance(checks,list) and all(isinstance(c,dict) for c in checks),'checks')
+        for c in checks:validate_expr(c.get('expr'),keys)
 def detected():
     return {'unittest'} if os.getenv('TF_TEST_ROOT') else set()
