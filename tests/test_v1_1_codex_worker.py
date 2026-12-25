@@ -54,7 +54,16 @@ def node(key='a', task='write', **kw):
 class Test(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
+        def cleanup():
+            end = time.monotonic() + 2
+            while time.monotonic() < end:
+                try:
+                    tmp.cleanup()
+                    return
+                except PermissionError:
+                    time.sleep(.02)
+            tmp.cleanup()
+        self.addCleanup(cleanup)
         self.base = Path(tmp.name).resolve()
         self.root = self.base / 'root'
         self.root.mkdir()

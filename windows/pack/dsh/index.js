@@ -9,7 +9,7 @@ const load=f=>JSON.parse(readFileSync(resolve(local,f),'utf8'))
 const portable=existsSync(resolve(local,'runtime.json'))
 const runtime=resolve(local,'../../../p1/codex/plugins/taskflow/src')
 const board=portable?resolve(local,existsSync(resolve(local,'board.html'))?'board.html':'../src/board.html'):resolve(runtime,'board.html')
-const allowed=new Set('SYSTEMROOT WINDIR SYSTEMDRIVE PATH PATHEXT COMSPEC PROGRAMFILES PROGRAMDATA USERPROFILE TEMP TMP LOCALAPPDATA APPDATA TF_ENABLE_MODEL TF_CHAT_PORT TF_CHAT_MODEL TF_CHAT_MODELS TF_CHAT_CATALOG TF_TEST_ROOT'.split(' '))
+const allowed=new Set('SYSTEMROOT WINDIR SYSTEMDRIVE PATH PATHEXT COMSPEC PROGRAMFILES PROGRAMDATA USERPROFILE TEMP TMP LOCALAPPDATA APPDATA TF_ENABLE_MODEL TF_CHAT_PORT TF_CHAT_MODEL TF_CHAT_MODELS TF_CHAT_CATALOG TF_ENABLE_CODEX_WORKER TF_CODEX_BIN CODEX_HOME TF_ENABLE_AGENT_WORKER TF_AGENT_ENDPOINT TF_AGENT_MODEL TF_AGENT_MODELS TF_AGENT_API_KEY HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY SSL_CERT_FILE HOMEDRIVE HOMEPATH PROGRAMFILES(X86) TF_TEST_ROOT'.split(' '))
 const childCap=8
 const live=child=>child.exitCode===null&&child.signalCode===null&&!child.killed&&!child.stdin.destroyed
 function connect(session,workspace,trim){
