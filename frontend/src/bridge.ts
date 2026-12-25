@@ -83,7 +83,10 @@ export function present(s:State,plan=s.plan,editing=false,sessionModel?:string):
     const sum=(k:string)=>rows.every(x=>x[k]!=null)?rows.reduce((a,b)=>a+b[k],0):null
     const budget=counted.length?{attempts:attempts.length,partial:Number(counted.length<attempts.filter(x=>x.provider).length||counted.length<rows.length),missing:0,tokens:counted.reduce((t,x)=>t+x.input+x.output,0),credits:sum('credits'),usd:null}:undefined
     const route=editing?undefined:a||attempts.find(x=>x.id===done?.attempt)
-    tasks[id]={status,attempt:attempts.length,local:!n.provider&&!manual,reused:done&&done.v!==s.v,needsRecovery:Object.hasOwn(s.refresh,id),provider:n.provider,pid:a?.pid??a?.workerPid,startedAt:a?.start,endedAt:a?.end,workerMeta:a?.workerMeta,tokens:budget?undefined:a?.workerMeta?.tokensUsed,error:a?.error,budget,model:route?.model,effort:route?.effort}
+    const fallback=n.provider==='codex'?s.workerDefaults?.codex:undefined
+    const resolvedModel=route?.observedModel||route?.model||(n.model||fallback?.model||undefined)
+    const resolvedEffort=route?.observedEffort||route?.effort||n.effort||fallback?.effort||undefined
+    tasks[id]={status,attempt:attempts.length,local:!n.provider&&!manual,reused:done&&done.v!==s.v,needsRecovery:Object.hasOwn(s.refresh,id),provider:n.provider,pid:a?.pid??a?.workerPid,startedAt:a?.start,endedAt:a?.end,workerMeta:a?.workerMeta,tokens:budget?undefined:a?.workerMeta?.tokensUsed,error:a?.error,budget,model:route?.observedModel||route?.model,effort:route?.observedEffort||route?.effort,defaultModel:fallback?.model,defaultEffort:fallback?.effort,displayModel:resolvedModel,displayEffort:resolvedEffort}
     return {...n,needs,title:String(n.title||n.id),task:String(n.task||''),role,mode:manual?'pm':n.provider==='codex'?'codex':n.provider==='agent'?'agent':n.provider?'text':'local',model:typeof n.model==='string'?n.model:''}
  })
  return {plan:{...plan,nodes},tasks,sessionModel}

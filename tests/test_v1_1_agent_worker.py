@@ -253,11 +253,26 @@ class Test(unittest.TestCase):
 
     def test_protocol(self):
         for status, change, error in [(429, {}, 'model_http_429'), (200, dict(model='other'), 'model_mismatch'),
+                                      (200, dict(model='one-2025-03-24'), 'model_mismatch'),
                                       (200, dict(usage={'credits':True}), 'invalid_usage')]:
             self.status = status
             self.modify = lambda data, turn: data.update(change)
             result = agent_worker.run_agent_task(self.root, self.store, 'r', 'a', node(), {}, {}, threading.Event())
             self.assertEqual(result['error'], error)
+        self.status = 200
+        self.endpoint()
+        for snap in ('one-2025-03-24', 'one-20250324', 'one-v2', 'one-latest', 'openai/one-2025-03-24'):
+            self.modify = lambda data, turn, m=snap: data.update(model=m)
+            self.reply = lambda task, turn: stop('ok')
+            result = agent_worker.run_agent_task(self.root, self.store, 'r', 'ok-'+snap.replace('/','_'),
+                                                 node(files=[]), {}, {}, threading.Event())
+            self.assertNotIn('error', result, snap)
+        for bad in ('one-mini', 'one-nano', 'two'):
+            self.modify = lambda data, turn, m=bad: data.update(model=m)
+            self.reply = lambda task, turn: stop('ok')
+            result = agent_worker.run_agent_task(self.root, self.store, 'r', 'bad-'+bad,
+                                                 node(files=[]), {}, {}, threading.Event())
+            self.assertEqual(result['error'], 'model_mismatch', bad)
 
     def test_unsent(self):
         event = threading.Event()

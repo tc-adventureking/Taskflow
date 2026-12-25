@@ -14,7 +14,8 @@ for (const [host,vars] of Object.entries({mcp,offline,dsh})) {
 }
 for (const key of ['HOMEDRIVE','HOMEPATH','PROGRAMFILES(X86)']) assert.ok(dsh.includes(key))
 const board = read(plugin+'src/board.html')
-for (const label of ['Codex 会话','多轮代理','并行会话状态']) assert.ok(board.includes(label),label)
+for (const label of ['并行会话状态','模型节点','独立会话并行','多轮工具代理']) assert.ok(board.includes(label),label)
+assert.ok(!board.includes('Codex 会话') && !board.includes('Codex 独立会话'),'card must show model+effort, not Codex session branding')
 
 const require = createRequire(new URL('../frontend/package.json',import.meta.url))
 const {chromium} = require('playwright-core')
@@ -25,10 +26,10 @@ const executablePath = process.env.CHROMIUM || roots.flatMap(root =>
 assert.ok(executablePath,'Set CHROMIUM to a Chrome or Edge executable')
 const nodes = [
   {id:'cli',provider:'codex',effort:'high'},
-  {id:'api',provider:'agent',model:'fixture'},
-  {id:'paid',provider:'agent'},
+  {id:'api',provider:'agent',model:'deepseek-v4-pro',effort:'medium'},
+  {id:'paid',provider:'agent',model:'gpt-6.3-astra'},
   {id:'total',provider:'codex',needs:['paid']},
-  {id:'turns',provider:'agent',needs:['paid']},
+  {id:'turns',provider:'agent',model:'deepseek-chat',needs:['paid']},
   {id:'merge',who:'manager',needs:['cli','api','total','turns']},
 ].map(n=>({who:'worker',task:'fixture',needs:[],...n}))
 const browser = await chromium.launch({executablePath,args:['--disable-background-networking']})
@@ -41,14 +42,15 @@ try {
     const start = Date.now()/1000-125
     const state = {id:'fixture',v:1,phase:'running',plan:{name:'并行验收',limit:4,nodes},
       running:['cli','api'],done:{paid:{v:1},total:{v:1},turns:{v:1}},refresh:{},awaiting:{},events:[],mail:[],decision:{},
+      workerDefaults:{codex:{model:'gpt-6.3-astra',effort:'low'}},
       progress:[3,6],meter:{reported:{},byRole:{},missing:[]},
       attempts:[
-        {node:'cli',id:'c',v:1,start,provider:'codex',pid:1234,workerPid:999},
-        {node:'api',id:'a',v:1,start,provider:'agent',workerPid:4321,
+        {node:'cli',id:'c',v:1,start,provider:'codex',pid:1234,workerPid:999,observedModel:'gpt-6.3-astra',observedEffort:'high'},
+        {node:'api',id:'a',v:1,start,provider:'agent',model:'deepseek-v4-pro',effort:'medium',workerPid:4321,
           workerMeta:{turns:3,toolCalls:7,ignoredChanges:['tmp.log'],blockedWrites:['secret.txt']}},
-        {node:'total',id:'t',v:1,start,end:start+12,provider:'codex',workerMeta:{tokensUsed:345}},
-        {node:'turns',id:'r',v:1,start,end:start+12,provider:'agent',workerMeta:{turns:4}},
-        {node:'paid',id:'p',v:1,start,end:start+12,provider:'agent',workerMeta:{tokensUsed:999}},
+        {node:'total',id:'t',v:1,start,end:start+12,provider:'codex',observedModel:'gpt-6.3-astra',observedEffort:'low',workerMeta:{tokensUsed:345}},
+        {node:'turns',id:'r',v:1,start,end:start+12,provider:'agent',model:'deepseek-chat',workerMeta:{turns:4}},
+        {node:'paid',id:'p',v:1,start,end:start+12,provider:'agent',model:'gpt-6.3-astra',workerMeta:{tokensUsed:999}},
       ],usage:[{attempt:'p',key:'p',role:'node',input:100,output:20,credits:1}]}
     await page.route('http://fixture.test/',route=>route.fulfill({contentType:'text/html',body:'<style>body{margin:0}iframe{width:100%;height:100vh;border:none;display:block}</style><iframe sandbox="allow-scripts"></iframe>'}))
     await page.goto('http://fixture.test/')
@@ -73,13 +75,19 @@ try {
       assert.deepEqual(await el.evaluate(e=>[e.offsetWidth,e.offsetHeight,e.scrollWidth-e.clientWidth]),
         [212,id==='paid'?147:128,0],id)
       const badge=el.locator('.member-name small')
-      assert.ok((await badge.innerText()).includes(({cli:'Codex 会话',total:'Codex 会话',merge:'主会话'})[id]||'多轮代理'))
+      assert.ok((await badge.innerText()).includes(id==='merge'?'主会话':'模型节点'))
       assert.ok(await badge.evaluate(e=>e.scrollWidth<=e.clientWidth))
     }
+    // Custom dragon (gpt) and whale (deepseek) avatars must render for model-identified parallel workers
+    assert.equal(await card('cli').locator('.face').getAttribute('data-family'),'gpt')
+    assert.equal(await card('cli').locator('.face img').count(),1)
+    assert.equal(await card('api').locator('.face').getAttribute('data-family'),'deepseek')
+    assert.equal(await card('api').locator('.face img').count(),1)
+    assert.match(await card('cli').locator('.node-identity').innerText(),/gpt-6\.3-astra · high/)
+    assert.match(await card('api').locator('.node-identity').innerText(),/deepseek-v4-pro · medium/)
     assert.match(await card('total').innerText(),/345 Tokens/)
     assert.match(await card('turns').innerText(),/4 轮/)
     assert.match(await card('paid').innerText(),/120 Tokens/)
-    assert.match(await card('cli').innerText(),/Codex 独立会话 · high/)
     const elapsed=card('cli').locator('.cb span')
     const first=await elapsed.innerText()
     assert.match(first,/^2m \d\ds$/)
@@ -88,11 +96,12 @@ try {
     assert.notEqual(await elapsed.innerText(),first)
     const summary=frame.locator('.worker-summary')
     await card('cli').click()
+    assert.match(await summary.innerText(),/gpt-6\.3-astra · high/)
     assert.match(await summary.innerText(),/进程 PID\s*1234/)
     await card('api').click()
-    await summary.getByText('多轮 API 代理').waitFor()
+    await summary.getByText('多轮工具代理').waitFor()
     const body=await summary.innerText()
-    for(const part of ['并行会话状态','4321','3 轮','7 次工具','忽略 1 项','拦截 1 次写入','tmp.log','secret.txt'])assert.ok(body.includes(part),part)
+    for(const part of ['并行会话状态','deepseek-v4-pro · medium','4321','3 轮','7 次工具','忽略 1 项','拦截 1 次写入','tmp.log','secret.txt'])assert.ok(body.includes(part),part)
     assert.ok(await summary.evaluate(e=>e.scrollWidth<=e.clientWidth && document.documentElement.scrollWidth<=innerWidth))
     await page.close()
     assert.deepEqual(errors,[])

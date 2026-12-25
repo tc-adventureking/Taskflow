@@ -70,12 +70,13 @@ function WorkerSummary({n,t,now}:{n:Task,t:Row,now:number}) {
   const meta = t.workerMeta || {}
   const ignored: string[] = meta.ignoredChanges || []
   const blocked: string[] = meta.blockedWrites || []
-  const effort = t.effort || n.effort
+  const model = t.model || n.model || t.defaultModel || '未上报'
+  const effort = t.effort || n.effort || t.defaultEffort
   return <section className="worker-summary">
     <h3>并行会话状态</h3>
     <dl>
-      <dt>执行器</dt><dd>{n.provider==='codex'?'Codex 独立会话':n.provider==='agent'?'多轮 API 代理':'未上报'}</dd>
-      <dt>模型 / 推理强度</dt><dd>{t.model || n.model || '默认模型'}{effort && ' · '+effort}</dd>
+      <dt>模型 / 推理强度</dt><dd>{model}{effort && ' · '+effort}</dd>
+      <dt>执行模式</dt><dd>{n.provider==='codex'?'独立会话并行':n.provider==='agent'?'多轮工具代理':'模型执行'}</dd>
       <dt>耗时</dt><dd>{formatElapsed(t.startedAt,t.endedAt,now)}</dd>
       {t.pid != null && <><dt>进程 PID</dt><dd>{t.pid}</dd></>}
       {meta.turns != null && <><dt>轮次</dt><dd>{meta.turns} 轮</dd></>}

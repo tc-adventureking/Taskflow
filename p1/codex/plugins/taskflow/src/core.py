@@ -262,6 +262,11 @@ class Engine:
             if i in v['awaiting'] and digest(makejob(s,n))!=s['active'][i]['input']:
                 v['refresh'][i]=dict(action='refresh',node=i,ticket=v['awaiting'].pop(i),reason='stale_input')
         v['progress']=[len(s['done']),len(s['plan']['nodes'])]
+        if any(n.get('provider')=='codex' for n in s['plan']['nodes']):
+            import worker_discovery
+            ci=worker_discovery.codex_info()
+            if ci.get('defaultModel') or ci.get('defaultEffort'):
+                v['workerDefaults']={'codex':{k:v for k,v in (('model',ci.get('defaultModel')),('effort',ci.get('defaultEffort'))) if v}}
         v['sourceVersion']=digest(bindings(s['plan'],s['refs']))
         if s['phase']=='delivered':
             try:
@@ -538,6 +543,10 @@ class Engine:
                     a=dict(node=i,bindings=job.get('bindings',{}),upstream={k:{'attempt':s['done'][k]['attempt'],'digest':s['done'][k]['sha']} for k in n.get('needs',[])},definition=digest(original),manual='action' not in n and 'workspace' not in n and not n.get('provider'),provider=n.get('provider'),reserve=n.get('credits',0),id=uid(),v=s['v'],input=digest(job),role=role,start=clock(),owner=self.owner,hostPid=os.getpid(),hostBirth=self.birth)
                     if n.get('provider'):
                         a.update(model=n.get('model'),effort=n.get('effort'),kind=n.get('kind','implement'),effective=digest(n))
+                        if n['provider']=='codex' and facts:
+                            ci=facts.get('workers',{}).get('codex',{})
+                            if ci.get('defaultModel') and not n.get('model'):a['observedModel']=ci['defaultModel']
+                            if ci.get('defaultEffort') and not n.get('effort'):a['observedEffort']=ci['defaultEffort']
                     trial['active'][i]=a
                     staged.append((n,a,job))
                 if s['phase']=='running':
@@ -593,7 +602,18 @@ class Engine:
                         try:
                             args=(self.root,self.store,key,a['id'],n,job,upstream,cancel)
                             if n['provider']=='agent':result=agent_worker.run_agent_task(*args,budget_limit=remaining)
-                            else:result=codex_worker.run_codex_task(*args)
+                            else:
+                                def report(info):
+                                    with self.tx() as udb:
+                                        us=self.get(udb,key)
+                                        if us['active'].get(n['id'],{}).get('id')!=a['id']:return
+                                        row=next(x for x in us['attempts'] if x['id']==a['id'])
+                                        for rk in ('pid','observedModel','observedEffort'):
+                                            if rk in info:row[rk]=info[rk]
+                                        if 'pid' in info:us['active'][n['id']]['workerPid']=info['pid']
+                                        if info.get('workerBirth') is not None:us['active'][n['id']]['workerBirth']=info['workerBirth']
+                                        self.save(udb,us)
+                                result=codex_worker.run_codex_task(*args,on_update=report)
                         finally:
                             with self._cancel_lock:self._cancels.pop(a['id'],None)
                 else:result=provider.request(job,n) if n.get('provider') else execute(job)
@@ -651,7 +671,9 @@ class Engine:
                 return
             del s['active'][i]
             record=next(x for x in s['attempts'] if x['id']==a['id'])
-            record.update(end=clock(),pid=result.get('pid'))
+            record.update(end=clock(),pid=result.get('pid',record.get('pid')))
+            for rk in ('observedModel','observedEffort'):
+                if result.get(rk):record[rk]=result[rk]
             if n.get('provider') and result.get('notSent'):record['notSent']=True
             if result.get('message'):s['mail'].append(dict(id=len(s['mail'])+1,sender=i,to='manager',text=result['message'],at=clock(),v=s['v']))
             try:

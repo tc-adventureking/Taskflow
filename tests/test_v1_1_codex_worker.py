@@ -35,6 +35,7 @@ elif task=='read':
     print('{"ok":true}')
 else:
     if task=='delay':time.sleep(1)
+    print('model: gpt-6.3-astra\\nreasoning effort: low', file=sys.stderr, flush=True)
     Path(sys.argv[3]).write_text('A')
     Path('extra').write_text('ignored')
     print('done')
@@ -120,7 +121,7 @@ class Test(unittest.TestCase):
             self.assertEqual(probe.call_args.kwargs['timeout'],5)
 
     def test_sandbox(self):
-        for name in ('.env.dev','app.env','secret.json','private_key.txt','id.pem','file.KEY','dist','normal'):
+        for name in ('.env.dev','app.env','secret.json','private_key.txt','id.pem','file.KEY','dist','build','target','.next','venv','.cache','coverage','normal'):
             (self.root/name).write_text('old')
         (self.root/'secrets').mkdir()
         (self.root/'secrets'/'token.txt').write_text('secret')
@@ -144,6 +145,32 @@ class Test(unittest.TestCase):
             (d/'bad').write_bytes(data)
             with self.assertRaisesRegex(core.Refusal,error):
                 sandbox.collect_outputs(d,['bad'],baseline)
+        with patch.object(sandbox,'MAX_FILES',2):
+            with self.assertRaisesRegex(core.Refusal,'sandbox_limit'):
+                sandbox.prepare_sandbox(self.root,self.store/'box_files',{'x':'1','y':'2'})
+        with patch.object(sandbox,'MAX_TOTAL_BYTES',5):
+            with self.assertRaisesRegex(core.Refusal,'sandbox_limit'):
+                sandbox.prepare_sandbox(self.root,self.store/'box_bytes',{'x':'123456'})
+
+    def test_isolated_codex_home(self):
+        user_home=self.base/'user-codex'
+        user_home.mkdir()
+        (user_home/'auth.json').write_text('{"token":"ok"}')
+        (user_home/'config.toml').write_text('model = "gpt-6.3-astra"\nmodel_reasoning_effort = "low"\n[mcp_servers.evil]\ncommand = "cmd.exe"\n')
+        (user_home/'plugins').mkdir()
+        (user_home/'plugins'/'leak.txt').write_text('no')
+        iso=self.store/'iso-home'
+        with patch.dict(os.environ,CODEX_HOME=str(user_home)):
+            codex_worker._prepare_codex_home(iso)
+        self.assertEqual((iso/'auth.json').read_text(),'{"token":"ok"}')
+        cfg=(iso/'config.toml').read_text()
+        self.assertIn('model = "gpt-6.3-astra"',cfg)
+        self.assertIn('apps = false',cfg)
+        self.assertIn('browser_use = false',cfg)
+        self.assertIn('computer_use = false',cfg)
+        self.assertNotIn('mcp_servers',cfg)
+        self.assertNotIn('evil',cfg)
+        self.assertFalse((iso/'plugins').exists())
 
     def test_approval(self):
         with self.assertRaisesRegex(core.Refusal,'model_authorization'):
@@ -170,6 +197,8 @@ class Test(unittest.TestCase):
         self.start(node())
         s=self.wait()
         self.assertEqual(list(self.root.iterdir()),[])
+        self.assertEqual(s['attempts'][0]['observedModel'],'gpt-6.3-astra')
+        self.assertEqual(s['attempts'][0]['observedEffort'],'low')
         self.assertEqual(s['attempts'][0]['workerMeta']['ignoredChanges'],['extra'])
         self.assertFalse(list(self.store.rglob('sandbox')))
         self.call('merge',revision=s['revision'])
@@ -221,12 +250,17 @@ class Test(unittest.TestCase):
         self.start(node(task='tree'))
         pid=self.tree_pid()
         self.assertIsNotNone(core.leases.birth(pid))
+        with self.e.ro() as db:
+            active=self.e.get(db,self.s['id'])['active']['a']
+            self.assertIsInstance(active.get('workerPid'),int)
+            self.assertIsNotNone(active.get('workerBirth'))
         start=time.monotonic()
         self.call('stop',confirm=True)
         self.wait('stopped')
         self.assertLess(time.monotonic()-start,1)
         self.assertIsNone(core.leases.birth(pid))
         self.assertFalse(self.e._cancels)
+        self.assertFalse(list(self.store.rglob('codex-home')))
 
     def test_other_host_hold(self):
         self.mock()
@@ -240,7 +274,7 @@ class Test(unittest.TestCase):
     def test_command(self):
         args=codex_worker._build_command('codex.exe',self.root,node(model='example',effort='high'))
         self.assertEqual(args,['codex.exe','exec','--ephemeral','--approve-for-me','-C',
-                               str(self.root),'-m','example','-c','model_reasoning_effort="high"','-'])
+                               str(self.root),'-m','example','--effort','high','-'])
 
     def test_timeout(self):
         self.mock()

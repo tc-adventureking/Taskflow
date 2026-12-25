@@ -3,12 +3,14 @@ import ctypes
 from ctypes import wintypes as w
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import tempfile
 import time
 
 import attempt_sandbox as sandbox
+import leases
 import worker_discovery
 from planner import Refusal, need, dump
 
@@ -47,11 +49,47 @@ def _build_command(exe, directory, node):
     if node.get('model'):
         args.extend(['-m', node['model']])
     if node.get('effort'):
-        args.extend(['-c', 'model_reasoning_effort=' + json.dumps(node['effort'])])
+        args.extend(['--effort', node['effort']])
     return args + ['-']
 
 
-def _execute(args, directory, env, streams, cancel, timeout, result):
+def _prepare_codex_home(codex_home):
+    # Isolate child Codex CLI from global ~/.codex/config.toml, MCP servers,
+    # and plugins so workers cannot escape the attempt sandbox or call TaskFlow
+    # recursively. Copy only credential files and write a minimal locked config.
+    codex_home.mkdir(parents=True, exist_ok=True)
+    src = Path(os.environ['CODEX_HOME']) if os.getenv('CODEX_HOME') else (
+        Path(os.environ['USERPROFILE']) / '.codex' if os.getenv('USERPROFILE') else None)
+    if src and src.is_dir() and not any(p.is_symlink() or p.is_junction() for p in (src, *src.parents)):
+        for name in ('auth.json', '.credentials.json'):
+            item = src / name
+            try:
+                if item.is_file() and not item.is_symlink() and not item.is_junction() and item.stat().st_size <= 1_048_576:
+                    (codex_home / name).write_bytes(item.read_bytes())
+            except OSError:
+                pass
+    lines = ['# Isolated TaskFlow worker config: zero MCP servers, zero plugins, zero cloud apps.']
+    default_model, default_effort = worker_discovery._codex_defaults()
+    if default_model:
+        lines.append('model = ' + json.dumps(default_model))
+    if default_effort:
+        lines.append('model_reasoning_effort = ' + json.dumps(default_effort))
+    lines.extend(['', '[features]', 'apps = false', 'browser_use = false', 'computer_use = false'])
+    (codex_home / 'config.toml').write_bytes(('\n'.join(lines) + '\n').encode('utf8'))
+
+
+def _parse_banner(text):
+    out = {}
+    m = re.search(r'(?im)^model:\s*([a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,127})\s*$', text)
+    if m:
+        out['observedModel'] = m.group(1)
+    e = re.search(r'(?im)^reasoning effort:\s*([a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,63})\s*$', text)
+    if e:
+        out['observedEffort'] = e.group(1)
+    return out
+
+
+def _execute(args, directory, env, streams, cancel, timeout, result, on_update=None):
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     kernel.CreateJobObjectW.restype = w.HANDLE
     handle = w.HANDLE(kernel.CreateJobObjectW(None, None))
@@ -76,8 +114,26 @@ def _execute(args, directory, env, streams, cancel, timeout, result):
         if ctypes.WinDLL('ntdll').NtResumeProcess(process) != 0:
             raise OSError('resume')
         result.pop('notSent')
+        reported = dict(pid=proc.pid, workerBirth=leases.birth(proc.pid))
+        if on_update:
+            on_update(dict(reported))
         deadline = time.monotonic() + timeout
+        err_stream = streams[2]
         while proc.poll() is None:
+            if on_update and ('observedModel' not in reported or 'observedEffort' not in reported):
+                try:
+                    pos = err_stream.tell()
+                    err_stream.seek(0)
+                    head = err_stream.read(4096).decode('utf8', 'replace')
+                    err_stream.seek(pos)
+                    parsed = _parse_banner(head)
+                    delta = {k: v for k, v in parsed.items() if reported.get(k) != v}
+                    if delta:
+                        reported.update(delta)
+                        result.update(delta)
+                        on_update(dict(reported))
+                except OSError:
+                    pass
             remaining = deadline - time.monotonic()
             need(remaining > 0, 'timeout')
             need(not cancel.wait(min(.1, remaining)), 'cancelled')
@@ -94,24 +150,26 @@ def _execute(args, directory, env, streams, cancel, timeout, result):
                 proc.wait()
 
 
-def run_codex_task(root, store, run_id, attempt_id, node, job, upstream_files, cancel_event):
+def run_codex_task(root, store, run_id, attempt_id, node, job, upstream_files, cancel_event, on_update=None):
     exe = worker_discovery.resolve_codex()
     if not exe:
         return dict(error='codex_unavailable', notSent=True)
     attempt = store / run_id / attempt_id
     directory = attempt / 'sandbox'
     temp = attempt / 'tmp'
+    codex_home = attempt / 'codex-home'
     meta = dict(ignoredChanges=[])
     result = dict(workerMeta=meta, notSent=True)
     try:
         need(not cancel_event.is_set(), 'cancelled')
         baseline = sandbox.prepare_sandbox(root, directory, upstream_files, job.get('refFiles'))
         temp.mkdir()
+        _prepare_codex_home(codex_home)
         allowed = ('SYSTEMROOT WINDIR SYSTEMDRIVE COMSPEC PATHEXT PROGRAMFILES PROGRAMFILES(X86) '
-                   'PROGRAMDATA USERPROFILE HOMEDRIVE HOMEPATH LOCALAPPDATA APPDATA PATH CODEX_HOME '
+                   'PROGRAMDATA USERPROFILE HOMEDRIVE HOMEPATH LOCALAPPDATA APPDATA PATH '
                    'HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY SSL_CERT_FILE')
         env = {k: os.environ[k] for k in allowed.split() if k in os.environ}
-        env.update(TEMP=str(temp), TMP=str(temp))
+        env.update(TEMP=str(temp), TMP=str(temp), CODEX_HOME=str(codex_home))
         paths = node.get('files', [])
         prompt = ('Work only inside the current working directory. ' +
                   ('Edit only these declared files: ' + dump(paths) if paths else
@@ -126,8 +184,11 @@ def run_codex_task(root, store, run_id, attempt_id, node, job, upstream_files, c
             inp.write(prompt.encode())
             inp.seek(0)
             code = _execute(args, directory, env, (inp, out, err), cancel_event,
-                            node.get('timeoutSeconds', 300), result)
+                            node.get('timeoutSeconds', 300), result, on_update=on_update)
             meta['exitCode'] = code
+            err.seek(0)
+            head = err.read(4096).decode('utf8', 'replace')
+            result.update(_parse_banner(head))
             err.seek(max(0, err.seek(0, 2) - 4096))
             diagnostic = err.read().decode('utf8', 'replace').strip()
             tokens = re.search(r'tokens used\s+([\d,]+)', diagnostic)
@@ -162,3 +223,4 @@ def run_codex_task(root, store, run_id, attempt_id, node, job, upstream_files, c
     finally:
         sandbox.cleanup_sandbox(directory)
         sandbox.cleanup_sandbox(temp)
+        sandbox.cleanup_sandbox(codex_home)

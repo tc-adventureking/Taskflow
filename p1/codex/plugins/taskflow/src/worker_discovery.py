@@ -1,6 +1,8 @@
 """Local deployment only. Never resolve a command supplied by a plan."""
 import json
 import os
+import re
+import tomllib
 from urllib.parse import urlparse
 import shutil
 import subprocess
@@ -37,6 +39,26 @@ def _version(exe, mtime, flag):
     return None
 
 
+def _codex_defaults():
+    base = Path(os.environ['CODEX_HOME']) if os.getenv('CODEX_HOME') else (
+        Path(os.environ['USERPROFILE']) / '.codex' if os.getenv('USERPROFILE') else None)
+    if not base:
+        return None, None
+    cfg = base / 'config.toml'
+    try:
+        if any(p.is_symlink() or p.is_junction() for p in (cfg, *cfg.parents)):
+            return None, None
+        if not cfg.is_file() or cfg.stat().st_size > 131072:
+            return None, None
+        data = tomllib.loads(cfg.read_bytes().decode('utf8'))
+        model = data.get('model')
+        effort = data.get('model_reasoning_effort')
+        ok = lambda v: isinstance(v, str) and 0 < len(v) <= 128 and bool(re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_./:+-]*', v))
+        return (model if ok(model) else None), (effort if ok(effort) else None)
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None, None
+
+
 def _discover():
     flag = os.getenv('TF_ENABLE_CODEX_WORKER', '1')
     info = dict(available=False, source=None, version=None, maxConcurrency=4, supportsEffort=True)
@@ -53,7 +75,13 @@ def _discover():
                 continue
             version = _version(exe, exe.stat().st_mtime_ns, flag)
             if version:
-                return exe, dict(info, available=True, version=version)
+                model, effort = _codex_defaults()
+                extra = {}
+                if model:
+                    extra['defaultModel'] = model
+                if effort:
+                    extra['defaultEffort'] = effort
+                return exe, dict(info, available=True, version=version, **extra)
             reason = 'version_failed'
         except (OSError, ValueError):
             continue

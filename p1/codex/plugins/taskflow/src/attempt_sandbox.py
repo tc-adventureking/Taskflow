@@ -7,9 +7,14 @@ from pathlib import Path
 from planner import need, Refusal
 
 LIMIT = 4_000_000
+MAX_FILES = 2000
+MAX_TOTAL_BYTES = 64 * 1024 * 1024
 SENSITIVE_SKIP = {'.git', '.codex', '.ssh', '.env', '.npmrc', '.netrc', '.pypirc', 'auth.json',
                   'credentials', 'credentials.json', 'id_rsa', 'id_ed25519'}
-CACHE_SKIP = {'node_modules', '__pycache__', '.venv', 'dist', 'outputs', 'work'}
+CACHE_SKIP = {'node_modules', '__pycache__', '.venv', 'venv', 'dist', 'build', 'target',
+              '.next', '.nuxt', '.svelte-kit', '.astro', '.cache', '.tox', '.mypy_cache',
+              '.pytest_cache', '.ruff_cache', 'coverage', 'htmlcov', '.parcel-cache',
+              '.turbo', '.gradle', 'obj', 'bin', 'outputs', 'work'}
 SENSITIVE_PART = re.compile(r'(?i)^(?:secrets?|credentials?|id_rsa|id_ed25519|private[_-]?key)(?:\..*)?$')
 SENSITIVE_FILE = re.compile(r'(?i)^(?:auth\.json|.*\.env(?:\..+)?|\.npmrc|\.netrc|\.pypirc|.*\.(?:pem|key|pfx|p12))$')
 
@@ -48,9 +53,15 @@ def prepare_sandbox(root: Path, sandbox_dir: Path, upstream_files: dict[str, str
     sandbox_dir.mkdir(parents=True, exist_ok=True)
     need(not any(sandbox_dir.iterdir()), 'sandbox_not_empty')
     baseline = {}
+    total_bytes = 0
 
     def put(key, data, dest):
+        nonlocal total_bytes
         need(len(data) <= LIMIT, 'size')
+        if key not in baseline:
+            need(len(baseline) < MAX_FILES, 'sandbox_limit')
+        total_bytes += len(data)
+        need(total_bytes <= MAX_TOTAL_BYTES, 'sandbox_limit')
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
         baseline[key] = hashlib.sha256(data).hexdigest()

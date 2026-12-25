@@ -2,6 +2,7 @@
 import http.client
 import json
 import os
+import re
 import time
 from urllib.parse import urlsplit
 
@@ -106,6 +107,16 @@ def _accumulate(usage, raw):
     return credits is not None
 
 
+def _model_matches(requested, returned, source):
+    if returned == requested:
+        return True
+    if source != 'endpoint' or not isinstance(returned, str):
+        return False
+    base = returned.split('/', 1)[1] if '/' not in requested and '/' in returned else returned
+    pattern = re.escape(requested) + r'(?:-(?:\d{4}(?:-\d{2}-\d{2}|\d{4})|v\d+(?:\.\d+)*|latest))?'
+    return bool(re.fullmatch(pattern, base))
+
+
 def _request(url, headers, body, timeout, usage):
     cls = http.client.HTTPSConnection if url.scheme == 'https' else http.client.HTTPConnection
     conn = cls(url.hostname, url.port, timeout=timeout)
@@ -183,7 +194,7 @@ def run_agent_task(root, store, run_id, attempt_id, node, job, upstream_files, c
             check()
             if error:
                 raise Refusal(error)
-            need(data.get('model', node['model']) == node['model'], 'model_mismatch')
+            need(_model_matches(node['model'], data.get('model', node['model']), info['source']), 'model_mismatch')
             choice = data['choices'][0]
             message = choice['message']
             calls = message.get('tool_calls')
