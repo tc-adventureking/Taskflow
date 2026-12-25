@@ -23,7 +23,8 @@ export const labels: Record<string, string> = {
 export function modelOf(n: Task, run?: Run | null) {
   if (n.mode === 'merge' || n.mode === 'local' || run?.tasks[n.id]?.local) return ''
   if (n.mode === 'pm') return run?.sessionModel || ''
-  return run?.tasks[n.id]?.model || n.model || ''
+  const t = run?.tasks[n.id]
+  return t?.model || n.model || t?.defaultModel || ''
 }
 function family(model: string) {
   const name = model.toLowerCase().split(/[:/]/).at(-1) || ''
@@ -67,8 +68,8 @@ export function identity(n: Task, run?: Run | null) {
     m = modelOf(n, run)
   if (laneOf(n,run)==='host') return m ? '主会话最近使用 · '+m : '当前主会话 · 模型未上报'
   if (laneOf(n,run)==='local') return '本地执行 · 无独立模型'
-  const effort=t?.model?t.effort:n.effort
-  return m ? (t?.model?'节点路由 · ':'计划模型 · ')+m+(effort?' · '+effort:'') : '节点模型未上报'
+  const effort=t?.effort||n.effort||t?.defaultEffort
+  return m ? (t?.model?'节点路由 · ':'计划模型 · ')+m+(effort?' · '+effort:'') : (effort?'节点模型未上报 · '+effort:'节点模型未上报')
 }
 export function executionLabel(n: Task, run?: Run | null) {
   const lane=laneOf(n,run)

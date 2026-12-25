@@ -9,7 +9,7 @@ const load=f=>JSON.parse(readFileSync(resolve(local,f),'utf8'))
 const portable=existsSync(resolve(local,'runtime.json'))
 const runtime=resolve(local,'../../../p1/codex/plugins/taskflow/src')
 const board=portable?resolve(local,existsSync(resolve(local,'board.html'))?'board.html':'../src/board.html'):resolve(runtime,'board.html')
-const allowed=new Set('SYSTEMROOT WINDIR SYSTEMDRIVE PATH PATHEXT COMSPEC PROGRAMFILES PROGRAMDATA USERPROFILE TEMP TMP LOCALAPPDATA APPDATA TF_ENABLE_MODEL TF_CHAT_PORT TF_CHAT_MODEL TF_CHAT_MODELS TF_CHAT_CATALOG TF_TEST_ROOT'.split(' '))
+const allowed=new Set('SYSTEMROOT WINDIR SYSTEMDRIVE PATH PATHEXT COMSPEC PROGRAMFILES PROGRAMDATA USERPROFILE TEMP TMP LOCALAPPDATA APPDATA TF_ENABLE_MODEL TF_CHAT_PORT TF_CHAT_MODEL TF_CHAT_MODELS TF_CHAT_CATALOG TF_ENABLE_CODEX_WORKER TF_CODEX_BIN CODEX_HOME TF_ENABLE_AGENT_WORKER TF_AGENT_ENDPOINT TF_AGENT_MODEL TF_AGENT_MODELS TF_AGENT_API_KEY HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY SSL_CERT_FILE HOMEDRIVE HOMEPATH PROGRAMFILES(X86) TF_TEST_ROOT'.split(' '))
 const childCap=8
 const live=child=>child.exitCode===null&&child.signalCode===null&&!child.killed&&!child.stdin.destroyed
 function connect(session,workspace,trim){
@@ -21,7 +21,18 @@ function connect(session,workspace,trim){
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>allowed.has(key.toUpperCase())))
  const child=spawn(command,[...args,'--session','dsh/'+session],{cwd,env,windowsHide:true,stdio:['pipe','pipe','ignore']})
  let seq=0
+ let runningWork=false
  const pending=new Map()
+ function observeState(text){
+    try{
+       const data=JSON.parse(text)
+       if(Array.isArray(data)){
+          runningWork=data.some(r=>r&&r.phase==='running')
+       }else if(data&&typeof data==='object'&&('phase' in data||'running' in data||'draining' in data)){
+          runningWork=data.phase==='running'||(Array.isArray(data.running)&&data.running.length>0)||(Array.isArray(data.draining)&&data.draining.length>0)
+       }
+    }catch{}
+ }
  createInterface({input:child.stdout}).on('line',line=>{
     let result
     try{result=JSON.parse(line)}catch{return}
@@ -34,11 +45,11 @@ function connect(session,workspace,trim){
        const message=result.error?.message||text
        q.reject(Error(typeof message==='string'&&message||'MCP 错误'))
     }else if(typeof text!=='string')q.reject(Error('MCP 响应格式无效'))
-    else q.resolve(text)
+    else {observeState(text);q.resolve(text)}
  })
- const finish=()=>{for(const q of pending.values()){clearTimeout(q.timer);q.reject(Error('MCP 连接中断'))}pending.clear()}
+ const finish=()=>{runningWork=false;for(const q of pending.values()){clearTimeout(q.timer);q.reject(Error('MCP 连接中断'))}pending.clear()}
  child.on('close',finish);child.on('error',finish);child.stdin.on('error',finish)
- return {child,workspace,get inFlight(){return pending.size},invoke(name,args){
+ return {child,workspace,get inFlight(){return pending.size},get busy(){return pending.size>0||runningWork},invoke(name,args){
    if(!live(child))return Promise.reject(Error('MCP 连接中断'))
    return new Promise((resolve,reject)=>{
     const id=++seq,timer=setTimeout(()=>{pending.delete(id);reject(Error('等待 MCP 超时'))},name==='taskflow_delivery'?490000:60000)
@@ -54,7 +65,7 @@ export function apply(ctx){
     if(sessions.size<=childCap)return
     const active=[...sessions.values()].filter(s=>s.child&&live(s.child))
     if(active.length<=childCap)return
-    const idle=active.filter(s=>s!==current&&!s.inFlight).sort((a,b)=>a.lastUsed-b.lastUsed)
+    const idle=active.filter(s=>s!==current&&!s.busy).sort((a,b)=>a.lastUsed-b.lastUsed)
     for(const s of idle.slice(0,active.length-childCap)){
        if(s.child.kill())sessions.set(s.id,{workspace:s.workspace})
     }

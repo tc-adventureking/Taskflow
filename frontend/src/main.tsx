@@ -41,6 +41,7 @@ import {
 import { MessageCircle, ShieldCheck, CornerDownRight } from 'lucide-react'
 import { host, call, init, present, titles, checkpoint, cmd, json, clock, watchHostContext, type HostContext, type Row, type Run, type Plan, type Task, type State, type View } from './bridge'
 import { Inspection } from './inspection'
+import taskflowIcon from './avatars/taskflow.png?inline'
 import './style.css'
 import { NodeCost, countTokens } from './budget'
 import { SessionLine, SessionView } from './session'
@@ -60,7 +61,37 @@ function saveFile(name: string, text: string) {
 function ends(ns: Task[]) {
   return ns.filter((n) => !ns.some((d) => d.needs.includes(n.id)))
 }
+function formatElapsed(start?: number, end?: number, now = Date.now()/1000) {
+  if (start == null) return '—'
+  const seconds = Math.max(0, Math.floor((end ?? now) - start))
+  return seconds < 60 ? seconds+'s' : Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s'
+}
+
+function WorkerSummary({n,t,now}:{n:Task,t:Row,now:number}) {
+  const meta = t.workerMeta || {}
+  const ignored: string[] = meta.ignoredChanges || []
+  const blocked: string[] = meta.blockedWrites || []
+  const model = t.model || n.model || t.defaultModel || '未上报'
+  const effort = t.effort || n.effort || t.defaultEffort
+  return <section className="worker-summary">
+    <h3>并行会话状态</h3>
+    <dl>
+      <dt>模型 / 推理强度</dt><dd>{model}{effort && ' · '+effort}</dd>
+      <dt>执行模式</dt><dd>{n.provider==='codex'?'独立会话并行':n.provider==='agent'?'多轮工具代理':'模型执行'}</dd>
+      <dt>耗时</dt><dd>{formatElapsed(t.startedAt,t.endedAt,now)}</dd>
+      {t.pid != null && <><dt>进程 PID</dt><dd>{t.pid}</dd></>}
+      {meta.turns != null && <><dt>轮次</dt><dd>{meta.turns} 轮</dd></>}
+      {meta.toolCalls != null && <><dt>工具调用</dt><dd>{meta.toolCalls} 次工具</dd></>}
+      {meta.tokensUsed != null && <><dt>总用量</dt><dd>{meta.tokensUsed} Tokens</dd></>}
+      {!!(blocked.length || ignored.length) && <><dt>沙箱回收</dt><dd>忽略 {ignored.length} 项 · 拦截 {blocked.length} 次写入</dd></>}
+    </dl>
+    {blocked.slice(0,5).map((path,i)=><div key={'b'+i} title={path}>拦截 · {path}</div>)}
+    {ignored.slice(0,Math.max(0,5-blocked.length)).map((path,i)=><div key={'i'+i} title={path}>忽略 · {path}</div>)}
+  </section>
+}
+
 const ui = createContext({
+  now: 0,
   run: null as Run | null,
   ns: [] as Task[],
   rows: {} as Record<string, Row>,
@@ -72,7 +103,7 @@ const ui = createContext({
   persist: (change: any) => {},
 })
 function Card({ node }: WorkflowNodeProps) {
-  const { ns, rows, pick, selected, run, edit } = useContext(ui)
+  const { ns, rows, pick, selected, run, edit, now } = useContext(ui)
   const n = ns.find((t) => t.id === node.id)
   if (!n) return null
   const t = rows[n.id],
@@ -86,6 +117,10 @@ function Card({ node }: WorkflowNodeProps) {
     if (t?.local) return '本地执行'
     if (cost) return (cost.partial ? '≥ ' : '') + countTokens(cost.tokens) + ' Tokens'
     if (t?.tokens != null) return countTokens(t.tokens) + ' Tokens'
+    if (t?.provider === 'codex' || t?.provider === 'agent') {
+      if (state === 'running' && t.startedAt) return formatElapsed(t.startedAt, undefined, now)
+      if (state !== 'running' && t.workerMeta?.turns) return t.workerMeta.turns + ' 轮'
+    }
     if (state === 'done') return '用量未上报'
     if (t?.pid) return 'PID ' + t.pid
     if (t?.attempt) return '第 ' + t.attempt + ' 次'
@@ -573,7 +608,7 @@ function App(){
  const newState:State={id:'',v:0,phase:'draft',plan:{name:'新工作流',nodes:[blank('T1')],limit:2},done:{},refresh:{},attempts:[],running:[],usage:[],events:[],mail:[],decision:{},meter:{reported:{}}}
  const work=fresh?{s:newState,w:null}:data
  return <>
- <header><span className="mark"><Workflow/></span><b>任务拓扑</b><small>{host}</small>
+ <header><span className="mark"><img src={taskflowIcon} alt="任务拓扑" draggable={false}/></span><b>任务拓扑</b><small>{host}</small>
  <button className="native-pm" aria-pressed={session} onClick={()=>watch(!session)}><MessageCircle size={14}/>当前会话</button>
  <div className="grow"/>
  <button type="button" className="appearance" title={'主题：'+themeLabel[appearance]+'；点击切换'} aria-label={'主题：'+themeLabel[appearance]+'；点击切换'}
@@ -603,7 +638,16 @@ function Board({s,w,error,warn,refresh,cancel,loading,sessionModel,nativeUsage}:
  const [dialog,ask]=useState<{op:string,label:string,args:any,phase:string}|null>(null)
  const [expanded,expand]=useState(start?.expanded||[false,false,false,false])
  const scroll=useRef<HTMLDivElement>(null),back=useRef<HTMLButtonElement>(null),budget=useRef<HTMLDialogElement>(null)
- const run=present(s,draft||s.plan,!!draft,sessionModel),p=run.plan,ns=p.nodes,rows=run.tasks,phase=s.phase
+ const running=s.running.length>0
+ const [now,setNow]=useState(()=>Date.now()/1000)
+ useEffect(()=>{
+   if(!running)return
+   const tick=()=>setNow(Date.now()/1000)
+   tick()
+   const timer=setInterval(tick,1000)
+   return ()=>clearInterval(timer)
+ },[running])
+ const run=useMemo(()=>present(s,draft||s.plan,!!draft,sessionModel),[s,draft,sessionModel]),p=run.plan,ns=p.nodes,rows=run.tasks,phase=s.phase
  const n=ns.find(x=>x.id===selected)||ns[0],t=rows[n.id],preview=phase==='approval',final=ends(ns).at(-1)?.id||n.id
  const attempts=s.attempts.filter(a=>a.node===n.id)
  const persist=useMemo(()=> (v:Partial<View>)=>w?.update(v),[w])
@@ -650,7 +694,7 @@ function Board({s,w,error,warn,refresh,cancel,loading,sessionModel,nativeUsage}:
    const next=expanded.map((x,i)=>i===index?on:x);expand(next);persist({expanded:next})
  }}><summary>{title}</summary><pre>{json(value)}</pre></details>
  const hold=s.held?.includes(n.id)
- return <ui.Provider value={{ns,rows,run,pick:choose,selected:n.id,edit:!!draft,final,view:draft?null:w?.current||null,persist:draft?()=>{}:persist}}>
+ return <ui.Provider value={{now,ns,rows,run,pick:choose,selected:n.id,edit:!!draft,final,view:draft?null:w?.current||null,persist:draft?()=>{}:persist}}>
  <section className="heading"><div><h1>{String(p.name||'未命名流程')}</h1>
  <div className="meta"><span className={'status '+phase}>{draft?'编辑中':titles[phase]||phase}</span>
  {!draft&&<span>{s.progress.join(' / ')} 已通过 · v{s.v}</span>}
@@ -697,6 +741,7 @@ function Board({s,w,error,warn,refresh,cancel,loading,sessionModel,nativeUsage}:
  <div className="scroll" ref={scroll} key={tab+n.id} onScroll={e=>detail&&persist({scroll:Math.max(0,e.currentTarget.scrollTop)})}>
  {tab==='任务'&&<>
  {t.error&&<p className="err">{String(t.error)}</p>}<p>{n.task||'任务由执行定义指定'}</p>
+ {(n.provider==='codex'||n.provider==='agent'||t.workerMeta)&&<WorkerSummary n={n} t={t} now={now}/>}
  <h3>前置任务</h3>{n.needs.length?n.needs.map(k=><button key={k} className="link" onClick={()=>choose(k)}>{k} · {progress(ns.find(x=>x.id===k)!,rows)}</button>):<small>无前置依赖</small>}
  <h3>下游任务</h3>{ns.filter(x=>x.needs.includes(n.id)).map(x=><button key={x.id} className="link" onClick={()=>choose(x.id)}>{x.title}</button>)}
  {s.awaiting?.[n.id]&&<p>等待经理在当前宿主提交 · {s.awaiting[n.id]}</p>}

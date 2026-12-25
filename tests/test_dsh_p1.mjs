@@ -32,6 +32,8 @@ try{
    console.log('null')
    console.log('{}')
    const replies={bad:{result:{}},error:{error:{}},failed:{result:{isError:true}},
+     running:{result:{content:[{text:JSON.stringify({pid:process.pid,phase:'running',running:['n1']})}]}},
+     review:{result:{content:[{text:JSON.stringify({pid:process.pid,phase:'review',running:[]})}]}},
      ok:{result:{content:[{text:String(process.pid)}]}}}
    console.log(JSON.stringify({id,...replies[params.arguments.mode||'ok']}))
  })
@@ -47,7 +49,14 @@ try{
  await open('i')
  assert.equal(await panel('a'),first)
  assert.notEqual(await panel('b'),second)
- console.log('DSH host passed: malformed responses, LRU eviction and sidebar reconnect')
+ // A session with active running workers must not be evicted by LRU trim.
+ const activeSession=JSON.parse(await open('busy','running')).pid
+ for(const id of 'jklmnopqrs')await open(id)
+ assert.equal(JSON.parse(await open('busy','review')).pid,activeSession)
+ // Once back to review (idle), it becomes eligible for eviction again.
+ for(const id of 'tuvwxyz01')await open(id)
+ assert.notEqual(Number(await open('busy')),activeSession)
+ console.log('DSH host passed: malformed responses, LRU eviction, active-run protection and sidebar reconnect')
 }finally{
  dispose?.()
  rmSync(dir,{recursive:true,force:true,maxRetries:5})

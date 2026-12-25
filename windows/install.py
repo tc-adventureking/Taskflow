@@ -118,7 +118,7 @@ def main():
             cmd=command(d,m)
             emit(d/'dsh/runtime.json',cmd)
             emit(d/'codex/.mcp.json',{'mcpServers':{'taskflow-rewrite':dict(command=cmd['command'],args=cmd['args']+['--codex'],
-                tool_timeout_sec=510,env_vars=['TF_ENABLE_MODEL','TF_CHAT_PORT','TF_CHAT_MODEL','TF_CHAT_MODELS','TF_CHAT_CATALOG','TF_TEST_ROOT'])}})
+                tool_timeout_sec=510,env_vars=['TF_ENABLE_MODEL','TF_CHAT_PORT','TF_CHAT_MODEL','TF_CHAT_MODELS','TF_CHAT_CATALOG','TF_ENABLE_CODEX_WORKER','TF_CODEX_BIN','CODEX_HOME','TF_ENABLE_AGENT_WORKER','TF_AGENT_ENDPOINT','TF_AGENT_MODEL','TF_AGENT_MODELS','TF_AGENT_API_KEY','HTTP_PROXY','HTTPS_PROXY','NO_PROXY','ALL_PROXY','SSL_CERT_FILE','TF_TEST_ROOT'])}})
             m['releases'].append(dict(dir=new,files=manifest(d)))
             m.update(active=new,version=b['version'])
             entry(dest,m)

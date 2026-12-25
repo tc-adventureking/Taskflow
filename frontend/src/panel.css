@@ -56,3 +56,9 @@ button.link {padding:4px 8px;margin:2px}
 .usage-role-meta {display:flex;flex-wrap:wrap;gap:5px 12px;font-size:11px;color:var(--dim);margin-top:5px}
 .usage-note,.usage-foot,.usage-sub {overflow-wrap:anywhere}
 @media(max-width:430px){.usage-dialog{padding:12px}.usage-hero{padding:12px}.usage-worker-total{gap:10px}}
+
+.worker-summary {margin:12px 0;padding:12px;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--surface);color:var(--ink-2);font-size:12px;font-variant-numeric:tabular-nums}
+.worker-summary h3 {margin:0 0 8px;color:var(--ink)}
+.worker-summary dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;margin:0}
+.worker-summary dd {margin:0;text-align:right;color:var(--ink);overflow-wrap:anywhere}
+.worker-summary > div {margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

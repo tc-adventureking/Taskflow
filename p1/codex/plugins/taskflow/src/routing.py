@@ -1,11 +1,23 @@
 """Deployment facts, session-local evidence and manager-authorized choices."""
-import json, os
+import json, os, re, worker_discovery
 from pathlib import Path
 from planner import need, amount
 from lifecycle import can_afford, totals
 
 def label(v):
     return isinstance(v,str) and 0<len(v)<=256 and v.strip()==v and v.isprintable()
+
+def resources(rows,optional=False):
+    need(isinstance(rows,list),'catalog')
+    models={}
+    for row in rows:
+        need(isinstance(row,dict) and row.keys()<=set(('model','efforts','available')),'catalog')
+        model=row['model'];efforts=row.get('efforts')
+        need(label(model) and model not in models and type(row.get('available',True)) is bool,'model')
+        if not optional or 'efforts' in row:
+            need(isinstance(efforts,list) and all(label(e) for e in efforts) and len(set(efforts))==len(efforts),'efforts')
+        models[model]=dict(model=model,efforts=efforts,available=row.get('available',True))
+    return models
 
 def catalog():
     # This is a deployment declaration, never an assertion of service health.
@@ -22,24 +34,24 @@ def catalog():
             rows=json.loads(f.read_bytes())
         elif source=='environment':rows=json.loads(os.environ['TF_CHAT_MODELS'])
         else:rows=[dict(model=os.environ['TF_CHAT_MODEL'])]
-        need(isinstance(rows,list),'catalog')
-        models={}
-        for row in rows:
-            need(isinstance(row,dict) and row.keys()<=set(('model','efforts','available')),'catalog')
-            model=row['model'];efforts=row.get('efforts')
-            need(label(model) and model not in models and type(row.get('available',True)) is bool,'model')
-            if source!='single':
-                need(isinstance(efforts,list) and all(label(e) for e in efforts) and len(set(efforts))==len(efforts),'efforts')
-            models[model]=dict(model=model,efforts=efforts,available=row.get('available',True))
+        models=resources(rows,source=="single")
         out.update(models=[k for k,v in models.items() if v['available']],resources=list(models.values()))
     except (KeyError,OSError,ValueError,TypeError,RecursionError):
         out.update(reason='invalid_or_missing_deployment')
     return out
 
-def supports(facts,c):
+def supports(facts,c,provider='chat'):
+    if provider=='codex':
+        info=facts.get('workers',{}).get('codex',{})
+        return bool(info.get('available') and (not c.get('effort') or info.get('supportsEffort')))
+    if provider=='agent':
+        info=facts.get('workers',{}).get('agent',{})
+        if not info.get('available'):return False
+        rows=info.get('resources',[])
+    else:rows=facts['resources']
     return any(r['model']==c['model'] and r['available'] and
                (not c.get('effort') or r['efforts'] is None or c['effort'] in r['efforts'])
-               for r in facts['resources'])
+               for r in rows)
 
 def choices(n):
     primary={k:n[k] for k in ('model','effort','credits') if k in n}
@@ -49,17 +61,22 @@ def validate(n):
     if not n.get('provider'):
         need('fallbacks' not in n and 'routing' not in n,'provider_required')
         return
+    need(n['provider'] in ('chat','codex','agent'),'provider')
     need('workspace' not in n and 'action' not in n,'ambiguous_executor')
     need(n.get('routing','primary') in ('primary','reliability','cost','speed'),'routing')
     need(isinstance(n.get('fallbacks',[]),list),'fallbacks')
     seen=set()
     for c in choices(n):
-        need(isinstance(c,dict) and c.keys()<={'model','effort','credits'} and label(c.get('model')),'model')
+        need(isinstance(c,dict) and c.keys()<={'model','effort','credits'},'model')
+        if n['provider']=='codex':
+            for field in ('model','effort'):
+                if field in c:need(label(c[field]) and re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_./:+-]*',c[field]),field)
+        else:need(label(c.get('model')),'model')
         if 'effort' in c:need(label(c['effort']),'effort')
         if 'credits' in c:amount(c['credits'])
         k=pair(c);need(k not in seen,'duplicate_choice');seen.add(k)
 
-def pair(c):return c['model'],c.get('effort')
+def pair(c):return c.get('model'),c.get('effort')
 
 def history(db,owner,current=None):
     # Exclude stale callbacks, cancelled leases and other sessions, never return job data.
@@ -67,9 +84,9 @@ def history(db,owner,current=None):
     def add(run):
         usage={u['attempt']:u for u in run['usage'] if u.get('attempt') and u.get('final')}
         for a in run['attempts']:
-            if not a.get('model') or 'end' not in a or 'revoked' in a or a.get('notSent'):continue
-            key=(a['kind'],*pair(a))
-            r=stats.setdefault(key,dict(kind=a['kind'],model=a['model'],effort=a.get('effort'),
+            if (not a.get('model') and a.get('provider')!='codex') or 'end' not in a or 'revoked' in a or a.get('notSent'):continue
+            key=(a.get('provider','chat'),a['kind'],*pair(a))
+            r=stats.setdefault(key,dict(kind=a['kind'],provider=a.get('provider','chat'),model=a['model'],effort=a.get('effort'),
                          attempts=0,failed=0,seconds=0,priced=0,credits=0))
             r['attempts']+=1;r['failed']+=int('error' in a)
             if 'error' not in a:r['seconds']+=max(0,a['end']-a['start'])
@@ -87,7 +104,7 @@ def history(db,owner,current=None):
 
 def facts(db,owner,s=None,brief=False):
     result=list(history(db,owner,s).values())
-    return dict(**catalog(),history=result,historyScope='same session and root, recent runs, node outcomes',
+    return dict(**catalog(),workers=worker_discovery.discover(),history=result,historyScope='same session and root, recent runs, node outcomes',
                 adviceOnly=True,experience=[] if brief else experience(db,owner))
 
 def effective(n,c):
@@ -97,12 +114,12 @@ def compare(s,n,facts,exclude=()):
     mode=n.get('routing','primary')
     options=[]
     for idx,c in enumerate(choices(n)):
-        h=next((r for r in facts['history'] if r['kind']==n.get('kind','implement') and pair(r)==pair(c)),{})
+        h=next((r for r in facts['history'] if r.get('provider','chat')==n.get('provider','chat') and r['kind']==n.get('kind','implement') and pair(r)==pair(c)),{})
         estimate=h.get('failureEstimate',.5)
         cost=c.get('credits',h.get('meanCredits'))
         seconds=h.get('meanSeconds')
         if seconds is None:seconds=n.get('seconds')
-        why=('attempted' if pair(c) in exclude else 'unavailable' if not supports(facts,c) else
+        why=('attempted' if pair(c) in exclude else 'unavailable' if not supports(facts,c,n.get('provider','chat')) else
              'budget' if not can_afford(s,effective(n,c)) else None)
         dimensions=dict(cost=cost,speed=seconds,estimatedFailure=estimate)
         axis=estimate if mode in ('primary','reliability') else dimensions[mode]
@@ -113,7 +130,7 @@ def compare(s,n,facts,exclude=()):
     return dict(policy=mode,selected=selected,comparison=ranked)
 
 def retryable(error):
-    return error in ('invalid_generation','model_transport','model_unavailable','model_http_408','model_http_429') or error.startswith(('failed:','model_http_5'))
+    return error in ('timeout','agent_max_turns','codex_exit','codex_unavailable','invalid_generation','model_transport','model_unavailable','model_http_408','model_http_429') or error.startswith(('failed:','model_http_5'))
 
 def used(s,n,*,sent_only=False):
     return {pair(a) for a in s['attempts'] if a['node']==n['id'] and a['v']==s['v'] and

@@ -1,12 +1,14 @@
 # Project Status
 
 ## 当前阶段
-TaskFlow 1.0.0-rc.29 预发布版包含全部 P0/P1 可靠性与安全修复、Codex/DSH 双端与离线包配置对齐，以及统一去 AI 味的工作台视觉与鼠标交互改版。
+TaskFlow v1.1（`feat/v1.1-parallel-workers`）全部 3 个阶段、两轮红队 P0/P1 安全清零修复及真实 Codex 端到端并行交互验收已完成。
 
 ## 已完成
-- [x] 修复 7 项 P0 与 7 项 P1 问题（DSH 离线缓存适配、`guard_tests` 生产节点放行、`workspace` 写节点接管、发送前撤销预算统计、`revise` 外部漂移检测与显式 `rebase`、Windows 复用 PID 容错、嵌入式核验探针原生 API 锁定与 DOCTYPE 保留、双端及离线 `TF_*` 透传与 510s 超时、工具版本变更容错、SQLite WAL + 只读事务分离、计划级测试前置校验与 `ConnectionRefused` 标记、DSH 宿主容错/进程上限/侧栏重试、缩放下限 0.1 与编辑器修复）。
-- [x] 六份样式表统一明暗设计系统与鼠标按压/拖拽手感改版，并重新编译 `board.html`。
-- [x] 71 个 Python 测试、4 个 Node 回归套件、324 组拓扑布局及真实 Chrome 双端外观与红队探针验证全部通过。
+- [x] Phase 1：本机 Codex CLI 真并行 Worker（`worker_discovery.py`、`attempt_sandbox.py`、`codex_worker.py`），Windows Job Object 进程树强杀、传递上游产物覆盖、实时观测 `observedModel`/`observedEffort`/`workerPid`/`workerBirth`。
+- [x] Phase 2：多模型 API Agentic Loop 并行 Worker（`agent_worker.py`），沙箱 5 工具受限执行、白名单写权、逐轮预算硬刹车、多轮上下文压缩与非阻塞 HTTP 实时取消。
+- [x] Phase 3：统一显示真实模型型号、推理强度与对应龙/鲸鱼模型头像（双宿主一致、卡片保持 `212×128` / `147px`），同步 `.mcp.json`、`windows/install.py` 与 `windows/pack/dsh/index.js`。
+- [x] 两轮红队安全清零（#1–#9）：子 Codex 独立隔离 `CODEX_HOME`（实测 `mcp_tools: []` 零本地 MCP、零云端 apps、零插件、不污染全局 `config.toml`）、沙箱正文凭据扫描 + 文件数/体积硬上限、外部 API 快照后缀白名单与降级拒绝、DSH 活跃运行会话免受 LRU 误杀、`guard_tests` 锁定观察者 `maxTurns`/`timeoutSeconds`。
+- [x] 103 项 Python 测试 + 6 组 Node/Chrome 回归全绿，真实 Codex + Chrome 3 节点并行实战与交付代码执行全部通过。
 
-## 剩余目标
-- [ ] 在真实 Windows 桌面 DSH 与 Codex 宿主中完成人工端到端交互验收。
+## 下一步
+- 按需继续 DSH 端真实交互截图测试，或合入 `main` 发布 `v1.1.0`。

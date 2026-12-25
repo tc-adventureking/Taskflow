@@ -100,7 +100,7 @@ def guard_tests(old,new):
                        (dynamic and src.get('kind')!='implement'))))
             if observer:
                 if src.get('fallbacks'):need(digest(src.get('credits'))==digest(target.get('credits')),'weakened')
-                for attr in ('action','provider','task','model','effort','fallbacks','routing','kind','files','workspace','checkout','tools','needs','read'):
+                for attr in ('action','provider','task','model','effort','fallbacks','routing','maxTurns','timeoutSeconds','kind','files','workspace','checkout','tools','needs','read'):
                     need(digest(src.get(attr))==digest(target.get(attr)),'weakened')
             if dynamic:
                 need(set(src.get('needs',[]))==set(target.get('needs',[])),'weakened')
