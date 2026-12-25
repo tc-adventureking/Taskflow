@@ -41,6 +41,7 @@ import {
 import { MessageCircle, ShieldCheck, CornerDownRight } from 'lucide-react'
 import { host, call, init, present, titles, checkpoint, cmd, json, clock, watchHostContext, type HostContext, type Row, type Run, type Plan, type Task, type State, type View } from './bridge'
 import { Inspection } from './inspection'
+import taskflowIcon from './avatars/taskflow.png?inline'
 import './style.css'
 import { NodeCost, countTokens } from './budget'
 import { SessionLine, SessionView } from './session'
@@ -607,7 +608,7 @@ function App(){
  const newState:State={id:'',v:0,phase:'draft',plan:{name:'新工作流',nodes:[blank('T1')],limit:2},done:{},refresh:{},attempts:[],running:[],usage:[],events:[],mail:[],decision:{},meter:{reported:{}}}
  const work=fresh?{s:newState,w:null}:data
  return <>
- <header><span className="mark"><Workflow/></span><b>任务拓扑</b><small>{host}</small>
+ <header><span className="mark"><img src={taskflowIcon} alt="任务拓扑" draggable={false}/></span><b>任务拓扑</b><small>{host}</small>
  <button className="native-pm" aria-pressed={session} onClick={()=>watch(!session)}><MessageCircle size={14}/>当前会话</button>
  <div className="grow"/>
  <button type="button" className="appearance" title={'主题：'+themeLabel[appearance]+'；点击切换'} aria-label={'主题：'+themeLabel[appearance]+'；点击切换'}
