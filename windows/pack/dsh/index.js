@@ -21,15 +21,21 @@ function connect(session,workspace,trim){
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>allowed.has(key.toUpperCase())))
  const child=spawn(command,[...args,'--session','dsh/'+session],{cwd,env,windowsHide:true,stdio:['pipe','pipe','ignore']})
  let seq=0
- let runningWork=false
+ const activeRuns=new Set()
  const pending=new Map()
  function observeState(text){
     try{
        const data=JSON.parse(text)
        if(Array.isArray(data)){
-          runningWork=data.some(r=>r&&r.phase==='running')
+          activeRuns.clear()
+          for(const r of data){
+             if(r&&typeof r==='object'&&typeof r.id==='string'&&r.phase==='running')activeRuns.add(r.id)
+          }
        }else if(data&&typeof data==='object'&&('phase' in data||'running' in data||'draining' in data)){
-          runningWork=data.phase==='running'||(Array.isArray(data.running)&&data.running.length>0)||(Array.isArray(data.draining)&&data.draining.length>0)
+          const key=typeof data.id==='string'&&data.id?data.id:'__default__'
+          const liveRun=data.phase==='running'||(Array.isArray(data.running)&&data.running.length>0)||(Array.isArray(data.draining)&&data.draining.length>0)
+          if(liveRun)activeRuns.add(key)
+          else activeRuns.delete(key)
        }
     }catch{}
  }
@@ -47,9 +53,9 @@ function connect(session,workspace,trim){
     }else if(typeof text!=='string')q.reject(Error('MCP 响应格式无效'))
     else {observeState(text);q.resolve(text)}
  })
- const finish=()=>{runningWork=false;for(const q of pending.values()){clearTimeout(q.timer);q.reject(Error('MCP 连接中断'))}pending.clear()}
+ const finish=()=>{activeRuns.clear();for(const q of pending.values()){clearTimeout(q.timer);q.reject(Error('MCP 连接中断'))}pending.clear()}
  child.on('close',finish);child.on('error',finish);child.stdin.on('error',finish)
- return {child,workspace,get inFlight(){return pending.size},get busy(){return pending.size>0||runningWork},invoke(name,args){
+ return {child,workspace,get inFlight(){return pending.size},get busy(){return pending.size>0||activeRuns.size>0},invoke(name,args){
    if(!live(child))return Promise.reject(Error('MCP 连接中断'))
    return new Promise((resolve,reject)=>{
     const id=++seq,timer=setTimeout(()=>{pending.delete(id);reject(Error('等待 MCP 超时'))},name==='taskflow_delivery'?490000:60000)

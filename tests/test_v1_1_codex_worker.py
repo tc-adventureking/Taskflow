@@ -33,6 +33,12 @@ elif task=='grandchild':
     Path('c').write_text(Path('a').read_text()+Path('b').read_text()+'C')
 elif task=='read':
     print('{"ok":true}')
+elif task=='stderr_stream':
+    print('model: gpt-6.3-astra\\nreasoning effort: low', file=sys.stderr, flush=True)
+    time.sleep(0.25)
+    print('tokens used\\n4,321', file=sys.stderr, flush=True)
+    Path(sys.argv[3]).write_text('S')
+    print('streamed')
 else:
     if task=='delay':time.sleep(1)
     print('model: gpt-6.3-astra\\nreasoning effort: low', file=sys.stderr, flush=True)
@@ -185,6 +191,50 @@ class Test(unittest.TestCase):
         self.assertEqual(set(skipped),{'config.json','settings.yaml','notes.txt','pem.txt'})
         for name in ('config.json','settings.yaml','notes.txt','pem.txt'):
             self.assertFalse((d/name).exists())
+
+    def test_locked_unrelated_file_skipped(self):
+        (self.root/'safe.py').write_text('ok = 1\n')
+        (self.root/'locked.tmp').write_text('busy\n')
+        orig_read=Path.read_bytes
+        def guarded_read(p):
+            if p.name=='locked.tmp':raise PermissionError('sharing violation')
+            return orig_read(p)
+        d=self.store/'box_locked'
+        unreadable=[]
+        with patch.object(Path,'read_bytes',guarded_read):
+            baseline=sandbox.prepare_sandbox(self.root,d,{'out.py':'x=2\n'},skipped_unreadable=unreadable)
+        self.assertEqual(set(baseline),{'safe.py','out.py'})
+        self.assertEqual(unreadable,['locked.tmp'])
+
+    def test_stderr_polling_and_on_update_resilience(self):
+        self.mock()
+        seen=[]
+        def flaky(info):
+            seen.append(info)
+            raise RuntimeError('transient telemetry failure')
+        res=codex_worker.run_codex_task(
+            self.root,self.store,'r_err','a_err',node('a','stderr_stream'),
+            dict(data={},contract={},mail=[]),{},threading.Event(),on_update=flaky)
+        self.assertNotIn('error',res)
+        self.assertEqual(res['value'],{'a':'S'})
+        self.assertEqual(res['observedModel'],'gpt-6.3-astra')
+        self.assertEqual(res['observedEffort'],'low')
+        self.assertEqual(res['workerMeta']['tokensUsed'],4321)
+        self.assertTrue(any('observedModel' in x for x in seen))
+
+    def test_orphan_codex_home_sweep(self):
+        orphan=self.store/'dead_run'/'dead_ticket'/'codex-home'
+        orphan.mkdir(parents=True)
+        (orphan/'auth.json').write_text('{"secret":1}')
+        core.Engine(self.root,self.store,'sweeper')
+        self.assertFalse(orphan.exists())
+        draining=self.store/'r2'/'t2'/'codex-home'
+        draining.mkdir(parents=True)
+        (draining/'auth.json').write_text('{"secret":2}')
+        state=dict(id='r2',v=1,events=[],attempts=[dict(id='t2',node='a')],
+                   draining=dict(t2=dict(id='t2',node='a',hostPid=os.getpid(),hostBirth=-1)))
+        core.leases.reap(state,self.store)
+        self.assertFalse(draining.exists())
 
     def test_approval(self):
         with self.assertRaisesRegex(core.Refusal,'model_authorization'):

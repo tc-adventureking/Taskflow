@@ -217,6 +217,7 @@ class Engine:
         with self.tx() as db:
             db.execute('create table if not exists panel_positions(run text primary key,v integer,sequence integer,position text)')
             db.execute('create table if not exists runs(id text primary key,owner text,body text)')
+            leases.sweep_orphans(self.store,db)
     @contextlib.contextmanager
     def connection(self):
         with contextlib.closing(sqlite3.connect(self.db,timeout=30)) as db:
@@ -497,7 +498,7 @@ class Engine:
             if s['phase']!='running':return
             if s.get('active') and any(a.get('owner')!=self.owner for a in s['active'].values()):return
             if s.get('scheduler',self.owner)!=self.owner:return
-            leases.reap(s)
+            leases.reap(s,self.store)
             draining=list(s.get('draining',{}).values())
             foreign=any(a['owner']!=self.owner for a in draining)
             p=s['plan'];c=s['decision']['chosen']

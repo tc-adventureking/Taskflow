@@ -30,7 +30,35 @@ def revoke(s,nodes,reason):
             s.setdefault('draining',{})[a['id']]=a
         else:row.update(end=time.time())
 
-def reap(s):
+def cleanup_attempt_dirs(store,run_id,ticket):
+    from pathlib import Path
+    import attempt_sandbox as sandbox
+    base=Path(store)/run_id/ticket
+    for name in ('codex-home','sandbox','tmp'):
+        target=base/name
+        if target.exists():sandbox.cleanup_sandbox(target)
+
+def sweep_orphans(store,db):
+    # Remove leftover attempt credential/sandbox dirs from hard-crashed runs.
+    from pathlib import Path
+    root=Path(store)
+    live=set()
+    for run_id,body in db.execute('select id,body from runs'):
+        try:
+            import json
+            s=json.loads(body)
+        except Exception:continue
+        for a in [*s.get('active',{}).values(),*s.get('draining',{}).values()]:
+            host_alive=a.get('hostPid') and birth(a['hostPid'])==a.get('hostBirth')
+            worker_alive=a.get('workerPid') and a.get('workerBirth') and birth(a['workerPid'])==a.get('workerBirth')
+            if host_alive or worker_alive:live.add((run_id,a['id']))
+    for item in root.glob('*/*/codex-home'):
+        attempt_dir=item.parent
+        key=(attempt_dir.parent.name,attempt_dir.name)
+        if key not in live:
+            cleanup_attempt_dirs(root,key[0],key[1])
+
+def reap(s,store=None):
     # A live host owns the final usage and late callback. If the host died,
     # a child may survive it and must exit before its slot can be reused.
     retired=s.get('draining',{})
@@ -38,6 +66,7 @@ def reap(s):
         if birth(a['hostPid'])==a['hostBirth']:continue
         if a.get('workerBirth') and birth(a['workerPid'])==a['workerBirth']:continue
         del retired[ticket]
+        if store is not None:cleanup_attempt_dirs(store,s['id'],ticket)
         row=next(x for x in s['attempts'] if x['id']==ticket)
         row.update(end=time.time(),exitObservedAfterRestart=True)
         s['events'].append(dict(event='orphan_exited',at=time.time(),v=s['v'],attempt=ticket))

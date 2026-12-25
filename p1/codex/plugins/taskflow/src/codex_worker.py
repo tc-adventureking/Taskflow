@@ -89,7 +89,7 @@ def _parse_banner(text):
     return out
 
 
-def _execute(args, directory, env, streams, cancel, timeout, result, on_update=None):
+def _execute(args, directory, env, streams, cancel, timeout, result, err_path=None, on_update=None):
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     kernel.CreateJobObjectW.restype = w.HANDLE
     handle = w.HANDLE(kernel.CreateJobObjectW(None, None))
@@ -116,22 +116,27 @@ def _execute(args, directory, env, streams, cancel, timeout, result, on_update=N
         result.pop('notSent')
         reported = dict(pid=proc.pid, workerBirth=leases.birth(proc.pid))
         if on_update:
-            on_update(dict(reported))
+            try:
+                on_update(dict(reported))
+            except Exception:
+                pass
         deadline = time.monotonic() + timeout
-        err_stream = streams[2]
         while proc.poll() is None:
-            if on_update and ('observedModel' not in reported or 'observedEffort' not in reported):
+            if on_update and err_path is not None and ('observedModel' not in reported or 'observedEffort' not in reported):
                 try:
-                    pos = err_stream.tell()
-                    err_stream.seek(0)
-                    head = err_stream.read(4096).decode('utf8', 'replace')
-                    err_stream.seek(pos)
+                    # Open an independent read-only handle so polling never moves
+                    # the child process's shared stderr write offset.
+                    with err_path.open('rb') as reader:
+                        head = reader.read(4096).decode('utf8', 'replace')
                     parsed = _parse_banner(head)
                     delta = {k: v for k, v in parsed.items() if reported.get(k) != v}
                     if delta:
                         reported.update(delta)
                         result.update(delta)
-                        on_update(dict(reported))
+                        try:
+                            on_update(dict(reported))
+                        except Exception:
+                            pass
                 except OSError:
                     pass
             remaining = deadline - time.monotonic()
@@ -163,9 +168,13 @@ def run_codex_task(root, store, run_id, attempt_id, node, job, upstream_files, c
     try:
         need(not cancel_event.is_set(), 'cancelled')
         skipped = []
-        baseline = sandbox.prepare_sandbox(root, directory, upstream_files, job.get('refFiles'), skipped_sensitive=skipped)
+        unreadable = []
+        baseline = sandbox.prepare_sandbox(root, directory, upstream_files, job.get('refFiles'),
+                                           skipped_sensitive=skipped, skipped_unreadable=unreadable)
         if skipped:
             meta['skippedSensitive'] = skipped
+        if unreadable:
+            meta['skippedUnreadable'] = unreadable
         temp.mkdir()
         _prepare_codex_home(codex_home)
         allowed = ('SYSTEMROOT WINDIR SYSTEMDRIVE COMSPEC PATHEXT PROGRAMFILES PROGRAMFILES(X86) '
@@ -182,33 +191,34 @@ def run_codex_task(root, store, run_id, attempt_id, node, job, upstream_files, c
                   '\nUpstream files: ' + dump(list(upstream_files)) +
                   '\nMessages: ' + dump(job.get('mail', [])))
         args = _build_command(exe, directory, node)
+        err_path = temp / 'stderr.log'
         with (tempfile.TemporaryFile(dir=temp) as inp, tempfile.TemporaryFile(dir=temp) as out,
-              tempfile.TemporaryFile(dir=temp) as err):
+              err_path.open('wb') as err):
             inp.write(prompt.encode())
             inp.seek(0)
             code = _execute(args, directory, env, (inp, out, err), cancel_event,
-                            node.get('timeoutSeconds', 300), result, on_update=on_update)
+                            node.get('timeoutSeconds', 300), result, err_path=err_path, on_update=on_update)
             meta['exitCode'] = code
-            err.seek(0)
-            head = err.read(4096).decode('utf8', 'replace')
-            result.update(_parse_banner(head))
-            err.seek(max(0, err.seek(0, 2) - 4096))
-            diagnostic = err.read().decode('utf8', 'replace').strip()
-            tokens = re.search(r'tokens used\s+([\d,]+)', diagnostic)
-            if tokens:
-                meta['tokensUsed'] = int(tokens[1].replace(',', ''))
-            if 'notSent' not in result:
-                usage = dict(requests=1)
-                if 'tokensUsed' in meta:
-                    usage['total'] = meta['tokensUsed']
-                result['usage'] = usage
-            if code:
-                meta['diagnostic'] = diagnostic[-512:]
-                return dict(result, error='codex_exit')
             out.seek(0)
             summary = out.read(4_000_001)
-            need(len(summary) <= 4_000_000, 'size')
-            summary = summary.decode('utf8', 'replace').strip()
+        with err_path.open('rb') as reader:
+            head = reader.read(4096).decode('utf8', 'replace')
+            result.update(_parse_banner(head))
+            reader.seek(max(0, reader.seek(0, 2) - 4096))
+            diagnostic = reader.read().decode('utf8', 'replace').strip()
+        tokens = re.search(r'tokens used\s+([\d,]+)', diagnostic)
+        if tokens:
+            meta['tokensUsed'] = int(tokens[1].replace(',', ''))
+        if 'notSent' not in result:
+            usage = dict(requests=1)
+            if 'tokensUsed' in meta:
+                usage['total'] = meta['tokensUsed']
+            result['usage'] = usage
+        if code:
+            meta['diagnostic'] = diagnostic[-512:]
+            return dict(result, error='codex_exit')
+        need(len(summary) <= 4_000_000, 'size')
+        summary = summary.decode('utf8', 'replace').strip()
         files, meta['ignoredChanges'] = sandbox.collect_outputs(directory, paths, baseline)
         value = files
         if not paths:

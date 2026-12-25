@@ -32,8 +32,9 @@ try{
    console.log('null')
    console.log('{}')
    const replies={bad:{result:{}},error:{error:{}},failed:{result:{isError:true}},
-     running:{result:{content:[{text:JSON.stringify({pid:process.pid,phase:'running',running:['n1']})}]}},
-     review:{result:{content:[{text:JSON.stringify({pid:process.pid,phase:'review',running:[]})}]}},
+     running:{result:{content:[{text:JSON.stringify({id:'run-1',pid:process.pid,phase:'running',running:['n1']})}]}},
+     review_other:{result:{content:[{text:JSON.stringify({id:'run-2',pid:process.pid,phase:'review',running:[]})}]}},
+     review:{result:{content:[{text:JSON.stringify({id:'run-1',pid:process.pid,phase:'review',running:[]})}]}},
      ok:{result:{content:[{text:String(process.pid)}]}}}
    console.log(JSON.stringify({id,...replies[params.arguments.mode||'ok']}))
  })
@@ -49,11 +50,13 @@ try{
  await open('i')
  assert.equal(await panel('a'),first)
  assert.notEqual(await panel('b'),second)
- // A session with active running workers must not be evicted by LRU trim.
+ // A session with active running workers must not be evicted by LRU trim,
+ // even after inspecting a different finished run in the same session.
  const activeSession=JSON.parse(await open('busy','running')).pid
+ assert.equal(JSON.parse(await open('busy','review_other')).pid,activeSession)
  for(const id of 'jklmnopqrs')await open(id)
  assert.equal(JSON.parse(await open('busy','review')).pid,activeSession)
- // Once back to review (idle), it becomes eligible for eviction again.
+ // Once run-1 itself returns to review (idle), it becomes eligible for eviction again.
  for(const id of 'tuvwxyz01')await open(id)
  assert.notEqual(Number(await open('busy')),activeSession)
  console.log('DSH host passed: malformed responses, LRU eviction, active-run protection and sidebar reconnect')
