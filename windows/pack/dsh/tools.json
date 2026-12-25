@@ -379,7 +379,7 @@
   },
   {
     "name": "taskflow_pm_context",
-    "description": "空参取部署声明 resources 、同会话 history 和 experience，按授权与任务自由拆分和指派，无默认图。传 id、v 重比剩余工作，也可加 plan 试算 routes 与 outlook，用 managerReason 留下决策依据。模型节点 who=worker、provider=chat、model、task，可选 effort、credits、fallbacks（各自 model、effort、credits）和 routing（primary、reliability、cost、speed），必须另获授权和审批。inspect 返回授权文件依赖提示，read 选择全文，excerpts 单独按 path、start、count 取行。比较 plan。nodes 每项 id, seconds, needs, files, action 或 who=manager 等待提交。 workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true 并批准。upgrade 可仅调整 effort。 workers.agent 列出可用模型和推理强度。provider=agent 需要 model、task 和相同审批，使用沙箱工具。maxTurns 为 1–24，默认 12，timeoutSeconds 默认 180。upgrade 可调整模型、推理强度、轮数或超时。 独立 Worker 仅接收该节点已批准的 files 原始快照、read 对应的完整 refs 和上游交付文件；行范围引用仅传摘录。显式声明依赖，缺少时修订计划并审批，不复制整个聊天目录。",
+    "description": "空参取部署声明 resources 、同会话 history 和 experience，按授权与任务自由拆分和指派，无默认图。传 id、v 重比剩余工作，也可加 plan 试算 routes 与 outlook，用 managerReason 留下决策依据。模型节点 who=worker、provider=chat、model、task，可选 effort、credits、fallbacks（各自 model、effort、credits）和 routing（primary、reliability、cost、speed），必须先获用户授权，按宿主策略审批。inspect 返回授权文件依赖提示，read 选择全文，excerpts 单独按 path、start、count 取行。比较 plan。nodes 每项 id, seconds, needs, files, action 或 who=manager 等待提交。 交付必须有计划级 required 与 tests。用 read 读取每个 file:相对路径及无文件终点节点 ID 断言预期值，或用受信套件。未覆盖请 revise。 workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true，按宿主策略审批。upgrade 可仅调整 effort。 workers.agent 列出可用模型和推理强度。provider=agent 需要 model、task 和相同审批，使用沙箱工具。maxTurns 为 1–24，默认 12，timeoutSeconds 默认 180。upgrade 可调整模型、推理强度、轮数或超时。 独立 Worker 仅接收该节点已批准的 files 原始快照、read 对应的完整 refs 和上游交付文件；行范围引用仅传摘录。显式声明依赖，缺少时修订计划并审批，不复制整个聊天目录。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -629,7 +629,7 @@
   },
   {
     "name": "taskflow_pm_propose",
-    "description": "提案并等待当前版本批准。 workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true 并批准。upgrade 可仅调整 effort。 workers.agent 列出可用模型和推理强度。provider=agent 需要 model、task 和相同审批，使用沙箱工具。maxTurns 为 1–24，默认 12，timeoutSeconds 默认 180。upgrade 可调整模型、推理强度、轮数或超时。 独立 Worker 仅接收该节点已批准的 files 原始快照、read 对应的完整 refs 和上游交付文件；行范围引用仅传摘录。显式声明依赖，缺少时修订计划并审批，不复制整个聊天目录。",
+    "description": "提交拓扑，已授权模型计划默认自动审查。手动确认传 confirm=true。 交付必须有计划级 required 与 tests。用 read 读取每个 file:相对路径及无文件终点节点 ID 断言预期值，或用受信套件。未覆盖请 revise。 workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true，按宿主策略审批。upgrade 可仅调整 effort。 workers.agent 列出可用模型和推理强度。provider=agent 需要 model、task 和相同审批，使用沙箱工具。maxTurns 为 1–24，默认 12，timeoutSeconds 默认 180。upgrade 可调整模型、推理强度、轮数或超时。 独立 Worker 仅接收该节点已批准的 files 原始快照、read 对应的完整 refs 和上游交付文件；行范围引用仅传摘录。显式声明依赖，缺少时修订计划并审批，不复制整个聊天目录。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -879,7 +879,7 @@
   },
   {
     "name": "taskflow_pm_start",
-    "description": "自主执行 plan。用户要求确认时必须 confirm=true。 workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true 并批准。upgrade 可仅调整 effort。 workers.agent 列出可用模型和推理强度。provider=agent 需要 model、task 和相同审批，使用沙箱工具。maxTurns 为 1–24，默认 12，timeoutSeconds 默认 180。upgrade 可调整模型、推理强度、轮数或超时。 独立 Worker 仅接收该节点已批准的 files 原始快照、read 对应的完整 refs 和上游交付文件；行范围引用仅传摘录。显式声明依赖，缺少时修订计划并审批，不复制整个聊天目录。",
+    "description": "自主执行 plan。用户要求确认时必须 confirm=true。 交付必须有计划级 required 与 tests。用 read 读取每个 file:相对路径及无文件终点节点 ID 断言预期值，或用受信套件。未覆盖请 revise。 workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true，按宿主策略审批。upgrade 可仅调整 effort。 workers.agent 列出可用模型和推理强度。provider=agent 需要 model、task 和相同审批，使用沙箱工具。maxTurns 为 1–24，默认 12，timeoutSeconds 默认 180。upgrade 可调整模型、推理强度、轮数或超时。 独立 Worker 仅接收该节点已批准的 files 原始快照、read 对应的完整 refs 和上游交付文件；行范围引用仅传摘录。显式声明依赖，缺少时修订计划并审批，不复制整个聊天目录。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1837,7 +1837,7 @@
   },
   {
     "name": "taskflow_revise",
-    "description": "任务拓扑 revise，写操作须传 id、v。",
+    "description": "修订计划，传 id、v、plan。 交付必须有计划级 required 与 tests。用 read 读取每个 file:相对路径及无文件终点节点 ID 断言预期值，或用受信套件。未覆盖请 revise。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2545,7 +2545,7 @@
   },
   {
     "name": "taskflow_pm_recover",
-    "description": "失败时先看 decisionRequest，用 context 传 id、v 重比。upgrade 传 node、ticket、reason、model 和可选 effort、credits、fallbacks、routing，重新批准。恢复中断任务。手动票据过期时从 status.refresh 取 action=refresh、node、ticket，传 id、v 定向重新领取。 workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true 并批准。upgrade 可仅调整 effort。 workers.agent 列出可用模型和推理强度。provider=agent 需要 model、task 和相同审批，使用沙箱工具。maxTurns 为 1–24，默认 12，timeoutSeconds 默认 180。upgrade 可调整模型、推理强度、轮数或超时。 独立 Worker 仅接收该节点已批准的 files 原始快照、read 对应的完整 refs 和上游交付文件；行范围引用仅传摘录。显式声明依赖，缺少时修订计划并审批，不复制整个聊天目录。",
+    "description": "失败时先看 decisionRequest，用 context 传 id、v 重比。upgrade 传 node、ticket、reason、model 和可选 effort、credits、fallbacks、routing，重新批准。恢复中断任务。手动票据过期时从 status.refresh 取 action=refresh、node、ticket，传 id、v 定向重新领取。 workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true，按宿主策略审批。upgrade 可仅调整 effort。 workers.agent 列出可用模型和推理强度。provider=agent 需要 model、task 和相同审批，使用沙箱工具。maxTurns 为 1–24，默认 12，timeoutSeconds 默认 180。upgrade 可调整模型、推理强度、轮数或超时。 独立 Worker 仅接收该节点已批准的 files 原始快照、read 对应的完整 refs 和上游交付文件；行范围引用仅传摘录。显式声明依赖，缺少时修订计划并审批，不复制整个聊天目录。",
     "inputSchema": {
       "type": "object",
       "properties": {

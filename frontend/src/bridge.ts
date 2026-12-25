@@ -57,7 +57,7 @@ export async function init(){
    const q=pending.get(data.id)
    if(q){pending.delete(data.id);if(data.error)q.reject(Error(data.error.message));else q.resolve(data.result)}
  })
- const opened=await post('ui/initialize',{appInfo:{name:'Taskflow',version:'1.1.2'},appCapabilities:{},protocolVersion:'2026-01-26'})
+ const opened=await post('ui/initialize',{appInfo:{name:'Taskflow',version:'1.1.3'},appCapabilities:{},protocolVersion:'2026-01-26'})
  hostContext(opened?.hostContext)
  parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*')
 }

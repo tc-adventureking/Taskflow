@@ -104,11 +104,41 @@ def assertions(spec,data):
     return None,out
 def collect(s):
     return {k:v for d in s['done'].values() for k,v in d['files'].items()}
-def final(s):
+def integration_gap(plan):
+    # Check only required, executable assertions on the final output namespace.
+    def inputs(x):
+        if not isinstance(x,dict):return set()
+        if x.get('op')=='read':return {x['key']}
+        if x.get('op') in ('literal',None):return set()
+        return set().union(*(inputs(v) for v in x.get('args',[])))
+    required=plan.get('required',[])
+    if not required:return 'integration_required'
+    covered=set()
+    for test in plan.get('tests',[]):
+        if test['id'] not in required:continue
+        if 'suite' in test:return None  # assertions() executes the pinned suite on all outputs
+        for check in test.get('checks',[]):
+            expr=check.get('expr')
+            if isinstance(expr,dict):
+                args=expr.get('args',[])
+                if expr.get('op')=='equal' and len(args)==2 and args[0]==args[1]:continue
+                if expr.get('op')=='contains' and len(args)==2 and args[1]=='':continue
+            covered.update(inputs(expr))
+    upstream={k for n in plan['nodes'] for k in n.get('needs',[])}
+    outputs={'file:'+f for n in plan['nodes'] for f in n.get('files',[])}
+    outputs.update(n['id'] for n in plan['nodes'] if not n.get('files') and n['id'] not in upstream)
+    missing=sorted(outputs-covered)
+    if missing:return 'integration_missing:'+','.join(missing)
+    if not covered:return 'integration_required'
+
+def final(s,mandatory=False):
     data={i:d['value'] for i,d in s['done'].items()}
     data.update({'file:'+k:v for k,v in collect(s).items()})
     try:
         error,checks=assertions(s['plan'],data)
+        if mandatory and not error:
+            error=integration_gap(s['plan'])
+            if not checks and not error:error='integration_required'
         minimum=s['plan'].get('minTests',0)
         if not error and minimum:
             # Integrated, current checks only. Aliases of the same deployed case
@@ -204,7 +234,9 @@ class LeaseCancel(threading.Event):
 
 
 class Engine:
-    def __init__(self,root,store,session):
+    host=None  # Embedded simulations may omit the host constructor.
+    def __init__(self,root,store,session,*,host=None):
+        self.host=host
         self.root=Path(root).resolve(strict=True)
         self.store=Path(store).resolve()
         if os.environ.get('TF_TEST_ROOT'):
@@ -258,6 +290,9 @@ class Engine:
                        if isinstance(a.get('workspace',{}).get('consumed'),dict) and 'available' not in a['workspace']
                        else a for a in s['attempts']]
         v['versions']=[dict(v=x['v'],revision=x['revision'],plan=digest(x['plan'])) for x in s['versions']]
+        if self.host and s['phase'] not in ('delivered','rolled_back'):
+            v['integrationRequired']=True
+            v['integrationGap']=integration_gap(s['plan'])
         v['running']=list(s['active'])
         v['meter']=totals(s)
         v['decisionRequest']=routing.request(s)
@@ -317,7 +352,7 @@ class Engine:
             need(snapshot(self.root,s['plan'])[0]==s['refs'],'stale_input')
             before,after=s['base'],collect(s)
             need(set(before)==set(after),'incomplete')
-            approved=s['revision'];final(s)
+            approved=s['revision'];final(s,mandatory=self.host is not None)
             need(s['phase']=='review' and s['revision']==approved,'integration')
         for k in before:need(current(clean(self.root,k))==before[k],'conflict')
         s['pending']=dict(before=before,after=after,rollback=rollback,v=s['v'])
@@ -454,11 +489,11 @@ class Engine:
                 elif op=='concern':
                     need(s['phase'] in ('running','review','conflict','repair') and arg.get('text'),'phase')
                     s.setdefault('concerns',[]).append(arg['text'])
-                    if s['phase']=='review':final(s)
+                    if s['phase']=='review':final(s,mandatory=self.host is not None)
                 elif op=='resolve':
                     need(s.get('concerns') and arg.get('reason'),'decision')
                     note(s,'ruling',reason=arg['reason'],concerns=s.pop('concerns'))
-                    if s['phase']=='conflict':final(s)
+                    if s['phase']=='conflict':final(s,mandatory=self.host is not None)
                 elif op=='commit':self.commit(s,arg)
                 elif op=='rollback':
                     if s.get('pending'):
@@ -508,7 +543,7 @@ class Engine:
             draining=list(s.get('draining',{}).values())
             foreign=any(a['owner']!=self.owner for a in draining)
             p=s['plan'];c=s['decision']['chosen']
-            if len(s['done'])==len(p['nodes']):final(s)
+            if len(s['done'])==len(p['nodes']):final(s,mandatory=self.host is not None)
             else:
                 queue=available(p,c,set(s['done']),s['active'],s.get('held',[]),draining)
                 if not queue and not s['active'] and s.get('held'):s['phase']='held'
