@@ -14,8 +14,8 @@
 .session-stream {
   overflow: hidden;
   border: 1px solid var(--rule);
-  background: white;
-  border-radius: 14px;
+  background: var(--surface);
+  border-radius: var(--r-lg);
   min-width: 0;
 }
 .current-summary {
@@ -41,8 +41,8 @@
   letter-spacing: -0.015em;
 }
 .live-state {
-  background: #edf1f9;
-  border-radius: 6px;
+  background: var(--surface-hover);
+  border-radius: var(--r-sm);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -54,32 +54,35 @@
   border-radius: 50%;
   background: currentColor;
 }
-.live-state.active,
+.live-state.active {
+  color: var(--running);
+  background: var(--running-bg);
+}
 .live-state.idle {
-  color: #07745c;
-  background: #ddf6ed;
+  color: var(--done);
+  background: var(--done-bg);
 }
 .live-state.active i {
-  box-shadow: 0 0 0 3px #1ea38221;
+  box-shadow: 0 0 0 3px var(--running-bg);
 }
 .session-counts {
   display: grid;
   grid-template-columns: 1fr 1fr 1.6fr;
-  background: #f4f7fc;
-  border-radius: 10px;
+  background: var(--inset);
+  border-radius: var(--r-md);
   padding: 11px 12px;
   gap: 9px;
 }
 .session-counts strong {
   display: block;
-  color: #213d7c;
+  color: var(--ink);
   font-size: 17px;
   margin-top: 2px;
   overflow-wrap: anywhere;
 }
 .route-row {
   margin: 14px 0 6px;
-  color: #314da7;
+  color: var(--ink-2);
   font-weight: 600;
 }
 .route-row button,
@@ -96,18 +99,18 @@
 .stream-head {
   padding: 10px 15px;
   border-bottom: 1px solid var(--rule);
-  color: #1c3151;
+  color: var(--ink);
 }
 .stream-head b {
   font-size: 14px;
 }
 .stream-head button {
   border: 0;
-  color: #536483;
+  color: var(--dim);
 }
 .stream-head button[aria-pressed='true'] {
-  background: #edf1ff;
-  color: #2945b5;
+  background: var(--surface-active);
+  color: var(--ink-2);
 }
 .session-feed {
   padding: 0 15px;
@@ -120,13 +123,13 @@
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  border-bottom: 1px solid #eef1f7;
+  border-bottom: 1px solid var(--rule-subtle);
   padding: 12px 0;
 }
 .session-feed article > span {
-  color: #304eb2;
-  border-radius: 8px;
-  background: #eef2ff;
+  color: var(--ink-2);
+  border-radius: var(--r-md);
+  background: var(--inset);
   padding: 6px;
   display: flex;
 }
@@ -139,10 +142,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  color: #4b6090;
+  color: var(--ink-2);
 }
 .session-feed article time {
-  color: #66758a;
+  color: var(--dim);
 }
 .session-feed article p {
   margin-top: 4px;
@@ -152,13 +155,13 @@
 }
 .session-feed .activity-tool > span,
 .session-feed .activity-files > span {
-  background: #edf7f3;
-  color: #107659;
+  background: var(--done-bg);
+  color: var(--done);
 }
 .session-feed .activity-tool p,
 .session-feed .activity-files p {
   font-size: 12px;
-  color: #44546a;
+  color: var(--ink-2);
 }
 .session-agents {
   padding: 14px 16px;
@@ -173,7 +176,7 @@
 }
 .session-agents div {
   margin: 9px 0 0 8px;
-  border-left: 2px solid #c2ceee;
+  border-left: 2px solid var(--rule-strong);
   padding-left: 12px;
   justify-content: space-between;
 }
@@ -192,9 +195,9 @@ header .native-pm {
   display: inline-flex;
 }
 header .native-pm[aria-pressed='false'] {
-  color: #2846b1;
-  background: white;
-  border: 1px solid #d5def7;
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--rule);
 }
 @media (min-width: 930px) {
   .session-view {
@@ -273,13 +276,13 @@ header .native-pm[aria-pressed='false'] {
 .session-agents div:before {
   content: '';
   position: absolute;
-  border: solid #b5c7ed;
+  border: solid var(--rule-strong);
   border-width: 0 0 2px 2px;
   left: 0;
   top: 0;
   width: 14px;
   height: calc(50% + 5px);
-  border-radius: 0 0 0 6px;
+  border-radius: 0 0 0 var(--r-sm);
 }
 .session-agents div:not(:last-child):after {
   content: '';
@@ -287,10 +290,10 @@ header .native-pm[aria-pressed='false'] {
   top: 50%;
   bottom: 0;
   left: 0;
-  border-left: 2px solid #b5c7ed;
+  border-left: 2px solid var(--rule-strong);
 }
 .session-agents small {
-  color: #2356bb;
+  color: var(--ink-2);
   flex-shrink: 0;
 }
 @media (max-width: 365px) {
