@@ -2,7 +2,7 @@ import argparse,sys,json,os,threading
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from core import Engine,HOME,dump,need,Refusal
-VERSION='1.1.3'
+VERSION='1.1.4'
 ops='open panel context propose start approve status history delivery revise merge reject retry recover rollback pause resume commit send usage concern resolve hold release stop'.split()
 URI='ui://taskflow-rewrite/graph.html'
 RESOURCE=dict(uri=URI,name='任务拓扑',mimeType='text/html;profile=mcp-app')
@@ -11,7 +11,7 @@ def tool(k):
     desc={'recover':'失败时先看 decisionRequest，用 context 传 id、v 重比。upgrade 传 node、ticket、reason、model 和可选 effort、credits、fallbacks、routing，重新批准。恢复中断任务。手动票据过期时从 status.refresh 取 action=refresh、node、ticket，传 id、v 定向重新领取。','open':'在当前会话打开任务拓扑。不启动外部浏览器。','context':'空参取部署声明 resources 、同会话 history 和 experience，按授权与任务自由拆分和指派，无默认图。传 id、v 重比剩余工作，也可加 plan 试算 routes 与 outlook，用 managerReason 留下决策依据。模型节点 who=worker、provider=chat、model、task，可选 effort、credits、fallbacks（各自 model、effort、credits）和 routing（primary、reliability、cost、speed），必须先获用户授权，按宿主策略审批。inspect 返回授权文件依赖提示，read 选择全文，excerpts 单独按 path、start、count 取行。比较 plan。nodes 每项 id, seconds, needs, files, action 或 who=manager 等待提交。','propose':'提交拓扑，已授权模型计划默认自动审查。手动确认传 confirm=true。','start':'自主执行 plan。用户要求确认时必须 confirm=true。','merge':'经理验收后提供 id、v、revision 交付到绑定根目录。','commit':'提交经理承担的节点，提供 id、v、node、attempt 和 edits 或 value。','usage':'按唯一 key 上报当轮用量增量。'}
     fields={'id':'string','v':'integer','revision':'string','plan':'object','op':'string','row':'object','node':'string','attempt':'string','edits':'object','editsJSON':'string','text':'string','to':'string','replyTo':'integer','reason':'string','preview':'boolean','rebase':'boolean','compact':'boolean','execution':'string','nodes':'array','confirm':'boolean','seconds':'integer','park':'boolean','survey':'object','inspect':'array','excerpts':'array','read':'array','sequence':'integer','position':'object','action':'string','ticket':'string','model':'string','effort':'string','credits':'number','routing':'string','fallbacks':'array','token':'string','before':'string','after':'string','button':'string'}
     if k in ('propose','start','revise','context'):
-        desc[k]=desc.get(k,'修订计划，传 id、v、plan。')+' 交付必须有计划级 required 与 tests。用 read 读取每个 file:相对路径及无文件终点节点 ID 断言预期值，或用受信套件。未覆盖请 revise。'
+        desc[k]=desc.get(k,'修订计划，传 id、v、plan。')+' 最终审核自动连接所有终点。以 output.md 为交付报告，可明确声明该文件，否则自动汇总。交付必须有计划级 required 与 tests。用 read 读取每个 file:相对路径及无文件终点节点 ID 断言预期值，或用受信套件。未覆盖请 revise。'
     schema=dict(type='object',properties={f:dict(type=t) for f,t in fields.items()},additionalProperties=True)
     for key in ('inspect','read'):schema['properties'][key]['items']={'type':'string'}
     schema['properties']['fallbacks']['items']=dict(type='object',required=['model'],properties=dict(model=dict(type='string'),effort=dict(type='string'),credits=dict(type='number',minimum=0)),additionalProperties=False)

@@ -57,7 +57,7 @@ export async function init(){
    const q=pending.get(data.id)
    if(q){pending.delete(data.id);if(data.error)q.reject(Error(data.error.message));else q.resolve(data.result)}
  })
- const opened=await post('ui/initialize',{appInfo:{name:'Taskflow',version:'1.1.3'},appCapabilities:{},protocolVersion:'2026-01-26'})
+ const opened=await post('ui/initialize',{appInfo:{name:'Taskflow',version:'1.1.4'},appCapabilities:{},protocolVersion:'2026-01-26'})
  hostContext(opened?.hostContext)
  parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*')
 }
@@ -87,8 +87,14 @@ export function present(s:State,plan=s.plan,editing=false,sessionModel?:string):
     const resolvedModel=route?.observedModel||route?.model||(n.model||fallback?.model||undefined)
     const resolvedEffort=route?.observedEffort||route?.effort||n.effort||fallback?.effort||undefined
     tasks[id]={status,attempt:attempts.length,local:!n.provider&&!manual,reused:done&&done.v!==s.v,needsRecovery:Object.hasOwn(s.refresh,id),provider:n.provider,pid:a?.pid??a?.workerPid,threadId:a?.threadId??a?.workerMeta?.threadId,turnId:a?.turnId??a?.workerMeta?.turnId,startedAt:a?.start,endedAt:a?.end,workerMeta:a?.workerMeta,tokens:budget?undefined:a?.workerMeta?.tokensUsed,error:a?.error,budget,model:route?.observedModel||route?.model,effort:route?.observedEffort||route?.effort,defaultModel:fallback?.model,defaultEffort:fallback?.effort,displayModel:resolvedModel,displayEffort:resolvedEffort}
-    return {...n,needs,title:String(n.title||n.id),task:String(n.task||''),role,mode:manual?'pm':n.provider==='codex'?'codex':n.provider==='agent'?'agent':n.provider?'text':'local',model:typeof n.model==='string'?n.model:''}
+    return {...n,systemReview:false,needs,title:String(n.title||n.id),task:String(n.task||''),role,mode:manual?'pm':n.provider==='codex'?'codex':n.provider==='agent'?'agent':n.provider?'text':'local',model:typeof n.model==='string'?n.model:''}
  })
+ const stage=s.reviewNode
+ if(stage&&!editing){
+   const status=stage.status||(s.phase==='approval'?'draft':s.phase==='stopped'||s.phase==='rejected'?'cancelled':'waiting')
+   tasks[stage.id]={status,local:true,attempt:stage.attempts||0,error:stage.error,startedAt:stage.start,endedAt:stage.end}
+   nodes.push({...stage,role:'审核',mode:'local',model:''})
+ }
  return {plan:{...plan,nodes},tasks,sessionModel}
 }
 // A single serial writer per graph. A stale writer cannot overwrite a later window.

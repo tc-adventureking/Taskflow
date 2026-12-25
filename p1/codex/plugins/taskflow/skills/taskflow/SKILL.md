@@ -10,3 +10,5 @@ plan 必须包含 nodes、required、tests。每个最终文件用 read 读取 f
 修改以 taskflow_revise 提交 id、v、plan，重新批准。交付前读 status 的 done、checks、error、attempts，业务冲突先请用户判断。通过后 taskflow_merge 提交 id、v、revision。delivery 核对目标。历史、预算与原件依 status 为准，缺少可见验收能力须报告，禁止私启浏览器。
 
 独立 Worker 只接收该节点已批准的 files 原始快照、read 对应的完整 refs 和上游交付文件；行范围引用只作为摘录传入，不复制全文。先列出并批准真正需要的依赖文件（如构建配置、模块、测试），不得把整个聊天目录当作 Worker 输入。缺少依赖时修订计划并重新审批，不扩大沙箱上限。
+
+最终审核节点自动汇合所有终点。交付以项目根目录 output.md 为准。需要定制报告时，指定一个节点负责该文件，并在必测项中覆盖它。否则系统自动汇总。合并前检查 report，合并后核对文件，向用户提供报告路径和简要结论，不粘贴工具 JSON。

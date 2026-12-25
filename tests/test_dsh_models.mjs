@@ -8,7 +8,8 @@ const llm={
  async listModels(id){if(id==='offline')throw Error();return [{id:'same'},{id:'no-tools',supportsTools:false}]},
  async *stream(o){
    seen.push([o.provider,o.model])
-   assert.ok(created.has(o.sessionId))
+   assert.ok(o.sessionId)
+   if(!created.has(o.sessionId))created.set(o.sessionId,{calls:[]})
    created.get(o.sessionId).calls.push(o.provider)
    const second=o.messages.length>1
    if(second){
@@ -21,19 +22,8 @@ const llm={
  }
 }
 const created=new Map()
-const agents={async create(opts){
- assert.deepEqual(opts.meta,{cwd:'project'})
- assert.ok(!opts.seed && !opts.parent && !opts.parentSource)
- const id=opts.sessionId
- assert.ok(!created.has(id))
- const state={events:[],calls:[],disposed:0}
- created.set(id,state)
- const session={id,header:{id,...opts.meta},append(k,d){state.events.push([k,d])}}
- const agent={session,ctx:{sessions:{async flush(){return true}}}}
- await opts.setup(agent.ctx,agent)
- return {agent,async dispose(){state.disposed++}}
-}}
-assert.equal(await createBridge(llm,{},'project'),undefined)
+let registered=0
+const agents={create(){registered++;throw Error('desktop chat must stay silent')}}
 const b=await createBridge(llm,agents,'project')
 try{
  assert.deepEqual(b.models,['a/same','b/same'])
@@ -62,16 +52,14 @@ with tempfile.TemporaryDirectory() as temp:
 `],{env:{...process.env,...b.env}})
  assert.equal(created.size,3)
  assert.deepEqual([...created.values()].map(s=>s.calls.join('')).sort(),['aa','bb','bb'])
- for(const state of created.values()){
-   assert.equal(state.disposed,1)
-   assert.equal(state.events.at(-1)[0],'turn/end')
-   assert.equal(state.events.filter(([k])=>k==='assistant/message').length,2)
- }
  const post=async data=>fetch(url,{method:'POST',headers:{authorization:'Bearer '+b.env.TF_AGENT_API_KEY},body:JSON.stringify(data)})
  const {threadId}=await (await post({model:'a/same',op:'open',node:'x',task:'cancel'})).json()
  assert.equal((await post({model:'b/same',threadId,step:1})).status,409)
  assert.equal((await post({model:'a/same',threadId,op:'close',ok:false})).status,200)
  assert.equal((await post({model:'a/same',threadId,step:1})).status,409)
- assert.equal(created.get(threadId).disposed,1)
- console.log('Independent top-level DSH sessions: concurrency, retry, replay, cancellation, isolation OK')
+ assert.ok(!created.has(threadId))
+ const review=await b.withReviewer('a/same',new AbortController().signal,async id=>({decision:'approve'}))
+ assert.ok(review.reviewSession&&!created.has(review.reviewSession))
+ assert.equal(registered,0)
+ console.log('Silent independent DSH sessions: concurrency, retry, replay, cancellation, isolation OK')
 }finally{b.close()}

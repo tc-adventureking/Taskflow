@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import type { NativeUsage, Plan } from './bridge'
-import { json } from './bridge'
+import { Facts } from './reader'
 import { countTokens } from './budget'
 
 type Role = 'manager' | 'node' | 'route'
@@ -82,7 +82,7 @@ export function UsageDialog({dialog,source,nativeUsage,sessionModel,meter,plan,d
         <p className="usage-note">积分上限：{plan.budget??'未指定'}{plan.budgetReason?' · '+String(plan.budgetReason):''}。</p>
       </section>
       <p className="usage-foot">两种数据范围不同，经理上报也可能与 DSH 主会话重叠，不能跨来源相加。Tokens 不等于金额；这里不额外写入账本，调度预算规则不变。</p>
-      <details className="usage-advanced"><summary>高级信息：原始数据</summary>{source==='DSH'&&<><h4>DSH 已知分项</h4><pre>{json(nativeUsage||null)}</pre></>}<h4>TaskFlow 账本</h4><pre>{json(meter||null)}</pre><h4>调度决策</h4><pre>{json(decision)}</pre></details>
+      <details className="usage-advanced"><summary>查看用量与调度明细</summary>{source==='DSH'&&<><h4>DSH 已知分项</h4><Facts value={nativeUsage||null}/></>}<h4>TaskFlow 账本</h4><Facts value={meter||null}/><h4>调度决策</h4><Facts value={decision}/></details>
     </div>
   </dialog>
 }

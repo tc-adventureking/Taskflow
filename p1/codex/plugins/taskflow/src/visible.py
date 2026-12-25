@@ -40,6 +40,7 @@ def view(db,s,op,arg):
     need(pos.get('tab','任务') in ('任务','交流','产物','用量','验收','记录','事件'),invalid)
     need(all(type(pos.get(k,False)) is bool for k in ('detail','all')),invalid)
     keys={n['id'] for n in s['plan']['nodes']}
+    if s.get('reviewNode'):keys.add(s['reviewNode']['id'])
     need(isinstance(pos['selected'],str) and pos['selected'] in keys,invalid)
     details=pos['expanded']
     need(isinstance(details,list) and len(details)==4 and all(type(x) is bool for x in details),invalid)

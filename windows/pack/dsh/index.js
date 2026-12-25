@@ -195,7 +195,7 @@ export function apply(ctx){
        let bridge
        const llm=ctx.get?.('llm')??ctx.llm
        if(llm && process.env.TF_ENABLE_AGENT_WORKER!=='0' && !process.env.TF_AGENT_ENDPOINT){
-          try{bridge=await createBridge(llm,ctx.get?.('agents')??ctx.agents,workspace)}catch{console.warn('Taskflow: DSH model discovery failed')}
+          try{bridge=await createBridge(llm)}catch{console.warn('Taskflow: DSH model discovery failed')}
        }
        try{
           if(disposed)throw Error('DSH host disposed')
@@ -216,7 +216,7 @@ export function apply(ctx){
  const descriptions={
    taskflow_open:'仅查看已有任务时打开当前会话的拓扑。新任务直接调用 taskflow_pm_propose。',
    taskflow_pm_context:'需要确认可用模型、文件或历史时空参查询。拿到信息后用 taskflow_pm_propose 展示计划。',
-   taskflow_pm_propose:'用户要求并行、分工、拓扑或任务包含多个可独立执行的部分时，先调用本工具生成右侧任务拓扑，不要只发文字计划。传 plan.nodes，每项写 id、seconds、needs、files、who、task。经理节点 who=manager；模型节点 who=worker，指定 provider 和已授权模型，需 plan.authorizeModels=true。明确依赖及输入。默认自动审查并执行。空回复或拒绝按 recovery 调整方案继续，禁止重放被拒计划。只有用户要求手动确认时传 confirm=true。普通问答无需建图。',
+   taskflow_pm_propose:'用户要求并行、分工、拓扑或任务包含多个可独立执行的部分时，先调用本工具生成右侧任务拓扑，不要只发文字计划。传 plan.nodes，每项写 id、seconds、needs、files、who、task。经理节点 who=manager；模型节点 who=worker，指定 provider 和已授权模型，需 plan.authorizeModels=true。明确依赖及输入。系统自动汇总所有终点做最终审核，交付报告为 output.md。默认自动审查并执行。空回复或拒绝按 recovery 调整方案继续，禁止重放被拒计划。只有用户要求手动确认时传 confirm=true。普通问答无需建图。',
    taskflow_pm_start:'已获直接执行授权时传 plan 启动并展示拓扑。默认规划用 taskflow_pm_propose。若返回 approval，按授权范围处理审批。',
    taskflow_approve:'主会话批准待执行的拓扑。用户在聊天中确认或已授权代批时，核对当前 id、v 后提交。仅适用于 Taskflow 计划审批。',
    taskflow_revise:'根据用户反馈，传 id、v 和完整 plan 更新拓扑。新版本自动重审。'

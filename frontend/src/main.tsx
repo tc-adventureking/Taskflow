@@ -39,7 +39,7 @@ import {
   Box,
 } from 'lucide-react'
 import { MessageCircle, ShieldCheck, CornerDownRight } from 'lucide-react'
-import { host, call, init, present, titles, checkpoint, cmd, json, clock, watchHostContext, type HostContext, type Row, type Run, type Plan, type Task, type State, type View } from './bridge'
+import { host, call, init, present, titles, checkpoint, cmd, clock, watchHostContext, type HostContext, type Row, type Run, type Plan, type Task, type State, type View } from './bridge'
 import { Inspection } from './inspection'
 import taskflowIcon from './avatars/taskflow.png?inline'
 import './style.css'
@@ -50,6 +50,7 @@ import './team.css'
 import './panel.css'
 import { UsageDialog, usageSummary } from './usage'
 import { levels, arrange, restoreLayout, paths as traceEdges } from './topology'
+import {Reader, Facts, Artifacts, More} from './reader'
 function saveFile(name: string, text: string) {
   const u = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
   const a = document.createElement('a')
@@ -116,6 +117,7 @@ function Card({ node }: WorkflowNodeProps) {
     if (n?.mode === 'pm') return ''
     if (edit) return '新节点'
     if (t?.reused) return '复用交付'
+    if(n?.systemReview)return 'output.md'
     if (t?.local) return '本地执行'
     if (cost) return (cost.partial ? '≥ ' : '') + countTokens(cost.tokens) + ' Tokens'
     if (t?.tokens != null) return countTokens(t.tokens) + ' Tokens'
@@ -145,7 +147,7 @@ function Card({ node }: WorkflowNodeProps) {
     <WorkflowNodeRenderer node={node} className="wrap">
       <button
         data-node={n.id}
-        className={'card ' + state + (cost ? ' has-cost' : '') + (selected === n.id ? ' selected' : '')}
+        className={'card ' + (n.systemReview?'tf-review ':'') + state + (cost ? ' has-cost' : '') + (selected === n.id ? ' selected' : '')}
         onClick={() => pick(n.id)}
       >
         <div className="ct">
@@ -242,7 +244,7 @@ function Edges({ host, vertical }: { host: React.RefObject<HTMLDivElement | null
               stroke={edgeColors[i]}
               strokeWidth={selected === n.id || selected === k ? 2.1 : 1.7}
               strokeLinejoin="round" strokeLinecap="round"
-              strokeDasharray={i === 0 ? '4 5' : undefined}
+              opacity={i===0 ? .85 : 1}
               markerEnd={'url(#arrow' + i + ')'}
             />
           )
@@ -695,6 +697,7 @@ function Board({s,w,error,warn,refresh,cancel,loading,sessionModel,nativeUsage}:
    if(detail&&!draft)back.current?.focus({preventScroll:true})
  },[n.id,detail,tab,!!draft])
  function choose(id:string,page='任务',full=false){
+   if(id===s.reviewNode?.id && page==='任务' && !draft)page=s.report?'产物':'验收'
    pick(id);inspect(true);show(page);whole(full)
    if(id!==selected){type('');answer(undefined)}
    if(!draft)persist({selected:id,tab:page,detail:true,scroll:0,all:full})
@@ -727,9 +730,9 @@ function Board({s,w,error,warn,refresh,cancel,loading,sessionModel,nativeUsage}:
  const info=(index:number,title:string,value:any)=><details open={expanded[index]} onToggle={e=>{
    const on=e.currentTarget.open;if(expanded[index]===on)return
    const next=expanded.map((x,i)=>i===index?on:x);expand(next);persist({expanded:next})
- }}><summary>{title}</summary><pre>{json(value)}</pre></details>
+ }}><summary>{title}</summary><Facts value={value}/></details>
  const hold=s.held?.includes(n.id)
- return <ui.Provider value={{now,ns,rows,run,pick:choose,selected:n.id,edit:!!draft,final,view:draft?null:w?.current||null,persist:draft?()=>{}:persist}}>
+ return <ui.Provider value={{now,ns,rows,run,pick:(id:string)=>choose(id,!draft&&s.done[id]?'产物':'任务'),selected:n.id,edit:!!draft,final,view:draft?null:w?.current||null,persist:draft?()=>{}:persist}}>
  <section className="heading"><div><h1>{String(p.name||'未命名流程')}</h1>
  <div className="meta"><span className={'status '+phase}>{draft?'编辑中':titles[phase]||phase}</span>
  {!draft&&<span>{s.progress.join(' / ')} 已通过 · v{s.v}</span>}
@@ -742,6 +745,7 @@ function Board({s,w,error,warn,refresh,cancel,loading,sessionModel,nativeUsage}:
  <button disabled={ns.length>=24} onClick={add}><Plus/>添加任务</button>
  <button className="primary" onClick={submit}><Check/>提交提案</button></>:<>
  {preview&&<button className="primary" onClick={()=>open('approve','确认执行')}><Play/>确认执行</button>}
+ {phase==='review'&&s.report&&<button onClick={()=>choose(final,'产物')}><FileText/>预览报告</button>}
  {phase==='review'&&<button className="primary" onClick={()=>open('merge','合并并交付')}><GitMerge/>合并并交付</button>}
  {phase==='preview'&&<button className="primary" onClick={()=>choose(final,'验收')}><ShieldCheck/>交互核验</button>}
  {['approval','review','repair','conflict'].includes(phase)&&<button onClick={()=>open('reject',preview?'放弃提案':'拒绝交付')}>{preview?'放弃提案':'拒绝交付'}</button>}
@@ -751,12 +755,12 @@ function Board({s,w,error,warn,refresh,cancel,loading,sessionModel,nativeUsage}:
  {phase==='repair'&&<button onClick={()=>open('retry','重试未完成')}><RotateCcw/>重试未完成</button>}
  {phase==='interrupted'&&<button onClick={()=>open('recover','恢复写入')}>恢复写入</button>}
  {['delivered','interrupted'].includes(phase)&&<button onClick={()=>open('rollback','回滚交付')}>回滚</button>}
- {phase==='delivered'&&<button className="primary" onClick={()=>choose(final,'产物',true)}><FileText/>查看交付</button>}
+ {phase==='delivered'&&<button className="primary" onClick={()=>choose(final,'产物')}><FileText/>查看报告</button>}
  <button onClick={()=>{edit(structuredClone(s.plan));inspect(true)}}><SquarePen/>编辑流程</button>
  </>}
  </div></section>
  {msg&&<div role="status" className="notice">{String(msg)}<button onClick={()=>warn('')}><X/></button></div>}
- <main className={(detail||draft?'inspect ':'')+(vert&&detail&&!draft?'node-overlay':'')}>
+ <main className={(detail&&!draft&&tab==='产物'?'reading ':'')+(detail||draft?'inspect ':'')+(vert&&detail&&!draft?'node-overlay':'')}>
  <section className="left">
  {draft||preview?<div className="line"><b>并行 · 任务拓扑</b><span>{ns.length} 个任务 · {ns.reduce((t,x)=>t+x.needs.length,0)} 条依赖</span><div className="grow"/><small>全部前置通过才启动</small></div>:<Roster run={run} pick={choose} selected={n.id}/>}
  <Canvas key={signature} vertical={vert} split={detail&&!vert&&!draft}/>
@@ -775,31 +779,25 @@ function Board({s,w,error,warn,refresh,cancel,loading,sessionModel,nativeUsage}:
  {msg&&<div className="node-alert" role="alert">{String(msg)}</div>}
  <div className="scroll" ref={scroll} key={tab+n.id} onScroll={e=>detail&&persist({scroll:Math.max(0,e.currentTarget.scrollTop)})}>
  {tab==='任务'&&<>
- {t.error&&<p className="err">{String(t.error)}</p>}<p>{n.task||'任务由执行定义指定'}</p>
+ {t.error&&<p className="err">{String(t.error)}</p>}<Reader text={n.task||'任务由执行定义指定'}/>
  {(n.provider==='codex'||n.provider==='agent'||t.workerMeta)&&<WorkerSummary n={n} t={t} now={now}/>}
  <h3>前置任务</h3>{n.needs.length?n.needs.map(k=><button key={k} className="link" onClick={()=>choose(k)}>{k} · {progress(ns.find(x=>x.id===k)!,rows)}</button>):<small>无前置依赖</small>}
  <h3>下游任务</h3>{ns.filter(x=>x.needs.includes(n.id)).map(x=><button key={x.id} className="link" onClick={()=>choose(x.id)}>{x.title}</button>)}
  {s.awaiting?.[n.id]&&<p>等待经理在当前宿主提交 · {s.awaiting[n.id]}</p>}
  {s.refresh[n.id]&&phase==='running'&&<button onClick={()=>open('recover','重新领取 '+n.id,s.refresh[n.id])}>输入已更新，重新领取</button>}
- {['running','paused','held'].includes(phase)&&!s.done[n.id]&&<button onClick={()=>open(hold?'release':'hold',(hold?'继续 ':'挂起 ')+n.id,{node:n.id,confirm:true})}>{hold?'继续节点':'挂起节点'}</button>}
- {info(0,'执行定义与权限',s.plan.nodes.find(x=>x.id===n.id))}{info(1,'共享验收要求',s.plan.contract||{})}
+ {['running','paused','held'].includes(phase)&&!n.systemReview&&!s.done[n.id]&&<button onClick={()=>open(hold?'release':'hold',(hold?'继续 ':'挂起 ')+n.id,{node:n.id,confirm:true})}>{hold?'继续节点':'挂起节点'}</button>}
+ {info(0,'执行定义与权限',n.systemReview?s.reviewNode:s.plan.nodes.find(x=>x.id===n.id))}{info(1,'共享验收要求',s.plan.contract||{})}
  {info(2,'调度方案',s.decision)}{info(3,'版本与核验',{versions:s.versions,checks:s.checks})}
  </>}
  {tab==='交流'&&<>
  <button onClick={()=>choose(n.id,'交流',!all)}>{all?'只看当前节点':'查看流程交流'}</button>
- {s.mail.filter(x=>all||x.to===n.id||x.sender===n.id).map(x=><article key={x.id}><small>#{x.id} · {clock(x.at)} · {x.sender} → {x.to} {x.replyTo?'回复 #'+x.replyTo:''}</small><p>{x.text}</p><button onClick={()=>answer(x.id)}>引用</button></article>)}
+ {s.mail.filter(x=>all||x.to===n.id||x.sender===n.id).map(x=><article key={x.id}><small>#{x.id} · {clock(x.at)} · {x.sender} → {x.to} {x.replyTo?'回复 #'+x.replyTo:''}</small><Reader text={x.text}/><button onClick={()=>answer(x.id)}>引用</button></article>)}
  <h3>发送给 {n.id} {reply?'· 引用 #'+reply:''}</h3><textarea rows={3} maxLength={4096} value={letter} onChange={e=>type(e.target.value)}/>
  <button className="primary" disabled={busy||!letter.trim()} onClick={()=>runOp('send',{...cmd(s),to:n.id,text:letter,...(reply?{replyTo:reply}:{})})}>发送</button>
  </>}
- {tab==='产物'&&(all?ns:[n]).map(x=><section key={x.id}><h3>{x.title}</h3>
- {!s.done[x.id]?<p>暂无已通过产物</p>:<><pre>{json(s.done[x.id].value)}</pre>
- {Object.entries(s.done[x.id].files).map(([path,value])=><button key={path} onClick={()=>saveFile(path.split('/').at(-1)!,String(value))}><Download/>{path}</button>)}
- <p>SHA-256 · {s.done[x.id].sha}</p></>}</section>)}
- {tab==='用量'&&<><h3>按尝试上报 · 缺失项未知</h3><pre>{json(s.usage.filter(x=>attempts.some(a=>a.id===x.attempt)))}</pre><h3>运行总计</h3><pre>{json(s.meter)}</pre></>}
- {tab==='验收'&&<>{phase==='preview'&&<Inspection key={s.revision} s={s} refresh={refresh} warn={warn}/>}<h3>节点检查</h3><pre>{json(attempts.map(a=>({attempt:a.id,error:a.error,checks:a.checks})))}</pre>
- <h3>最终集成测试</h3>{s.integrationGap&&<p className="err">交付前请修订计划，补齐必测项。{s.integrationGap}</p>}<pre>{json({error:s.error,required:p.required,checks:s.checks,observation:s.observation,revision:s.revision,concerns:s.concerns})}</pre></>}
- {tab==='记录'&&<pre>{json(attempts)}</pre>}
- {tab==='事件'&&s.events.slice().reverse().map((x,i)=><article key={i}><small>{clock(x.at)} · v{x.v}</small><p>{x.event} {x.node}</p><details><summary>详情</summary><pre>{json(x)}</pre></details></article>)}
+ {tab==='产物'&&<Artifacts key={n.id} s={s} n={n} save={saveFile}/>}
+ {tab==='验收'&&phase==='preview'&&<Inspection key={s.revision} s={s} refresh={refresh} warn={warn}/>}
+ {['用量','验收','记录','事件'].includes(tab)&&<More tab={tab} s={s} attempts={n.systemReview&&s.reviewNode?.end?[s.reviewNode]:attempts} n={n}/>}
  </div></>}</aside></main>
  {dialog&&<div className="shade"><section className="confirm" role="dialog" aria-modal="true"><h2>{dialog.label}</h2>
  <p>{String(p.name||s.id)} · v{s.v} · {ns.length} 个任务 · 积分上限 {p.budget??'未指定'}</p>
@@ -808,7 +806,7 @@ function Board({s,w,error,warn,refresh,cancel,loading,sessionModel,nativeUsage}:
  {p.authorizeModels&&<p className="err">允许模型调用，可能产生实际费用。</p>}
  {p.authorizeWorkspace&&<p>工作区节点将运行已授权的本地工具。</p>}</>}
  {['merge','rollback','recover'].includes(dialog.op)&&<p>请核对目标文件、在途任务与当前版本。</p>}
- <pre>{json(dialog.args.plan||s.plan)}</pre>
+  {dialog.op==='merge'&&s.report?<><p>将写入项目根目录 output.md。已有同名报告会被替换，可回滚。</p><Reader text={s.report}/></>:<Facts value={dialog.args.plan||s.plan}/>}
  <div className="actions"><button autoFocus onClick={()=>ask(null)}>取消</button><button className="primary" disabled={busy||loading||dialog.phase!==phase} onClick={()=>runOp(dialog.op,dialog.args)}>确认</button></div></section></div>}
  </ui.Provider>
 }
