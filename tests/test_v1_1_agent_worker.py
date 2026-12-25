@@ -376,6 +376,28 @@ class Test(unittest.TestCase):
         self.assertLessEqual(len(core.dump(msgs).encode()), 120_000)
         self.assertTrue(any('earlier_tool_output_omitted' in m['content'] for m in msgs if m['role'] == 'tool'))
 
+    def test_cancel_during_connect_sends_no_post(self):
+        in_connect, release_connect = threading.Event(), threading.Event()
+        cancel = threading.Event()
+        orig_connect = agent_worker.http.client.HTTPConnection.connect
+        def slow_connect(conn):
+            in_connect.set()
+            release_connect.wait(5)
+            return orig_connect(conn)
+        result = {}
+        with patch.object(agent_worker.http.client.HTTPConnection, 'connect', slow_connect):
+            t = threading.Thread(target=lambda: result.update(agent_worker.run_agent_task(
+                self.root, self.store, 'rc', 'ac', node(), {}, {}, cancel)))
+            t.start()
+            self.assertTrue(in_connect.wait(3))
+            cancel.set()
+            time.sleep(0.15)
+            release_connect.set()
+            t.join(5)
+        self.assertEqual(result.get('error'), 'cancelled')
+        self.assertTrue(result.get('notSent'))
+        self.assertEqual(self.requests, [])
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -69,7 +69,8 @@ def _safe(directory):
 
 
 def prepare_sandbox(root: Path, sandbox_dir: Path, upstream_files: dict[str, str],
-                    ref_files: dict[str, str] | None = None, skipped_sensitive: list[str] | None = None):
+                    ref_files: dict[str, str] | None = None, skipped_sensitive: list[str] | None = None,
+                    skipped_unreadable: list[str] | None = None):
     from core import clean
     need(_safe(sandbox_dir) and not sandbox_dir.resolve().is_relative_to(root.resolve()), 'path')
     sandbox_dir.mkdir(parents=True, exist_ok=True)
@@ -89,15 +90,21 @@ def prepare_sandbox(root: Path, sandbox_dir: Path, upstream_files: dict[str, str
         baseline[key] = hashlib.sha256(data).hexdigest()
 
     for src in _scan(root, True):
-        stat = src.stat()
-        if stat.st_nlink == 1 and stat.st_size <= LIMIT:
-            key = src.relative_to(root).as_posix()
-            data = src.read_bytes()
-            if _contains_secret(src, data):
-                if skipped_sensitive is not None and len(skipped_sensitive) < 64:
-                    skipped_sensitive.append(key)
+        key = src.relative_to(root).as_posix()
+        try:
+            stat = src.stat()
+            if stat.st_nlink != 1 or stat.st_size > LIMIT:
                 continue
-            put(key, data, sandbox_dir / key)
+            data = src.read_bytes()
+        except OSError:
+            if skipped_unreadable is not None and len(skipped_unreadable) < 64:
+                skipped_unreadable.append(key)
+            continue
+        if _contains_secret(src, data):
+            if skipped_sensitive is not None and len(skipped_sensitive) < 64:
+                skipped_sensitive.append(key)
+            continue
+        put(key, data, sandbox_dir / key)
     for key, value in {**(ref_files or {}), **upstream_files}.items():
         put(key, value.encode('utf8'), clean(sandbox_dir, key))
     return baseline

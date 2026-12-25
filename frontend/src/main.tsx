@@ -80,6 +80,8 @@ function WorkerSummary({n,t,now}:{n:Task,t:Row,now:number}) {
       <dt>执行模式</dt><dd>{n.provider==='codex'?'独立会话并行':n.provider==='agent'?'多轮工具代理':'模型执行'}</dd>
       <dt>耗时</dt><dd>{formatElapsed(t.startedAt,t.endedAt,now)}</dd>
       {t.pid != null && <><dt>进程 PID</dt><dd>{t.pid}</dd></>}
+      {t.threadId && <><dt>会话线程</dt><dd title={t.threadId}>{t.threadId.length>18?t.threadId.slice(0,18)+'…':t.threadId}</dd></>}
+      {t.turnId && <><dt>轮次标识</dt><dd title={t.turnId}>{t.turnId}</dd></>}
       {meta.turns != null && <><dt>轮次</dt><dd>{meta.turns} 轮</dd></>}
       {meta.toolCalls != null && <><dt>工具调用</dt><dd>{meta.toolCalls} 次工具</dd></>}
       {meta.tokensUsed != null && <><dt>总用量</dt><dd>{meta.tokensUsed} Tokens</dd></>}

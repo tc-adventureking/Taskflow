@@ -86,7 +86,7 @@ export function present(s:State,plan=s.plan,editing=false,sessionModel?:string):
     const fallback=n.provider==='codex'?s.workerDefaults?.codex:undefined
     const resolvedModel=route?.observedModel||route?.model||(n.model||fallback?.model||undefined)
     const resolvedEffort=route?.observedEffort||route?.effort||n.effort||fallback?.effort||undefined
-    tasks[id]={status,attempt:attempts.length,local:!n.provider&&!manual,reused:done&&done.v!==s.v,needsRecovery:Object.hasOwn(s.refresh,id),provider:n.provider,pid:a?.pid??a?.workerPid,startedAt:a?.start,endedAt:a?.end,workerMeta:a?.workerMeta,tokens:budget?undefined:a?.workerMeta?.tokensUsed,error:a?.error,budget,model:route?.observedModel||route?.model,effort:route?.observedEffort||route?.effort,defaultModel:fallback?.model,defaultEffort:fallback?.effort,displayModel:resolvedModel,displayEffort:resolvedEffort}
+    tasks[id]={status,attempt:attempts.length,local:!n.provider&&!manual,reused:done&&done.v!==s.v,needsRecovery:Object.hasOwn(s.refresh,id),provider:n.provider,pid:a?.pid??a?.workerPid,threadId:a?.threadId??a?.workerMeta?.threadId,turnId:a?.turnId??a?.workerMeta?.turnId,startedAt:a?.start,endedAt:a?.end,workerMeta:a?.workerMeta,tokens:budget?undefined:a?.workerMeta?.tokensUsed,error:a?.error,budget,model:route?.observedModel||route?.model,effort:route?.observedEffort||route?.effort,defaultModel:fallback?.model,defaultEffort:fallback?.effort,displayModel:resolvedModel,displayEffort:resolvedEffort}
     return {...n,needs,title:String(n.title||n.id),task:String(n.task||''),role,mode:manual?'pm':n.provider==='codex'?'codex':n.provider==='agent'?'agent':n.provider?'text':'local',model:typeof n.model==='string'?n.model:''}
  })
  return {plan:{...plan,nodes},tasks,sessionModel}

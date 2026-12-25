@@ -45,7 +45,7 @@ try {
       workerDefaults:{codex:{model:'gpt-6.3-astra',effort:'low'}},
       progress:[3,6],meter:{reported:{},byRole:{},missing:[]},
       attempts:[
-        {node:'cli',id:'c',v:1,start,provider:'codex',pid:1234,workerPid:999,observedModel:'gpt-6.3-astra',observedEffort:'high'},
+        {node:'cli',id:'c',v:1,start,provider:'codex',pid:1234,workerPid:999,threadId:'01a2-thread-fixture',turnId:'turn-1',observedModel:'gpt-6.3-astra',observedEffort:'high'},
         {node:'api',id:'a',v:1,start,provider:'agent',model:'deepseek-v4-pro',effort:'medium',workerPid:4321,
           workerMeta:{turns:3,toolCalls:7,ignoredChanges:['tmp.log'],blockedWrites:['secret.txt']}},
         {node:'total',id:'t',v:1,start,end:start+12,provider:'codex',observedModel:'gpt-6.3-astra',observedEffort:'low',workerMeta:{tokensUsed:345}},
@@ -98,6 +98,8 @@ try {
     await card('cli').click()
     assert.match(await summary.innerText(),/gpt-6\.3-astra · high/)
     assert.match(await summary.innerText(),/进程 PID\s*1234/)
+    assert.match(await summary.innerText(),/会话线程\s*01a2-thread-fixtur/)
+    assert.match(await summary.innerText(),/轮次标识\s*turn-1/)
     await card('api').click()
     await summary.getByText('多轮工具代理').waitFor()
     const body=await summary.innerText()
