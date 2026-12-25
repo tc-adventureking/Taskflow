@@ -56,16 +56,24 @@ def recovery(engine,s,arg):
         if target.get('checkout'):
             # Binary inputs are only legal on workspace checkouts.
             target['read']=[k for k in target['read'] if not p['refs'][k].get('asset')]
-        for k in ('provider','model','effort','credits','fallbacks','routing','workspace','checkout'):target.pop(k,None)
+        for k in ('provider','model','effort','credits','fallbacks','routing','timeoutSeconds','workspace','checkout'):target.pop(k,None)
         if 'workspace' in target.get('tools',[]):
             target['tools']=[t for t in target['tools'] if t!='workspace']
             if not target['tools']:target.pop('tools')
         need(not p.get('explicit') and not p.get('override'),'explicit_constraint')
     elif action=='upgrade':
         need(n.get('provider'),'upgrade_scope')
-        need(arg.get('model') and (rec.get('model'),rec.get('effort'))!=(arg['model'],arg.get('effort')),'model')
+        if n['provider']=='codex':
+            need('model' in arg or 'effort' in arg or 'timeoutSeconds' in arg,'model')
+            arg={**{k:rec[k] for k in ('model','effort') if rec.get(k)},**arg}
+            target.pop('model',None)
+            need((rec.get('model'),rec.get('effort'),n.get('timeoutSeconds',300))!=(arg.get('model'),arg.get('effort'),arg.get('timeoutSeconds',n.get('timeoutSeconds',300))),'model')
+        else:
+            need(arg.get('model'),'model')
+            need((rec.get('model'),rec.get('effort'))!=(arg.get('model'),arg.get('effort')),'model')
         for k in ('effort','fallbacks','routing','credits'):target.pop(k,None)
         target.update({k:arg[k] for k in ('model','effort','credits','fallbacks','routing') if k in arg})
+        if n['provider']=='codex' and 'timeoutSeconds' in arg:target['timeoutSeconds']=arg['timeoutSeconds']
         need(can_afford(s,target),'budget')
     else:need(False,'operation')
     engine.propose(s,p,True)

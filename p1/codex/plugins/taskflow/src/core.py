@@ -3,7 +3,7 @@ from pathlib import Path
 from planner import need,Refusal,check,digest,dump,decide,available,amount,re
 from unit import run,execute
 from lifecycle import account,totals,route,can_afford,guard_tests,amend
-import routing,provider,visible,controls,leases,workspace,references
+import codex_worker,routing,provider,visible,controls,leases,workspace,references
 from gates import trusted_test,validate_node,validate_plan
 
 HOME=Path(__file__).resolve().parent
@@ -49,8 +49,11 @@ def snapshot(root,p):
         need(set(n.get('read',[]))<=refs.keys(),'scope')
         validate_node(n)
         routing.validate(n)
+        if 'timeoutSeconds' in n:
+            t=n['timeoutSeconds']
+            need(type(t) is int and 30<=t<=600,'timeout_bounds')
         if n.get('provider'):
-            need(n['provider']=='chat' and n.get('task') and n.get('who')=='worker','provider')
+            need(n['provider'] in ('chat','codex') and n.get('task') and n.get('who')=='worker','provider')
             need(not n.get('tools'),'tool_scope')
         if 'checkout' in n:references.mounts(p,n)
         for key in n.get('read',[]):
@@ -119,6 +122,9 @@ def makejob(s,n):
     # Preserve the input wire format when there is no supplied reference.
     if n.get('read'):
         job['bindings']=bindings(s['plan'],s['refs'],n['read'])
+    if n.get('provider')=='codex':
+        job['refFiles']={s['plan']['refs'][k]['path']:s['refs'][k] for k in n.get('read',[])
+                         if references.coordinates(s['plan']['refs'][k]) is None}
     if 'workspace' in n:
         job['artifacts']={k:s['done'][k]['files'] for k in n.get('needs',[])}
         job['workspace']=n['workspace']
@@ -156,6 +162,36 @@ def retain(s,p,refs,drifted=()):
             if bindings(p,refs,selection)!=bindings(s['plan'],s['refs'],selection):continue
             kept[i]=s['done'][i]
     return kept
+def ancestors(plan,node_id):
+    by={x['id']:x for x in plan['nodes']}
+    seen,stack=set(),list(by[node_id].get('needs',[]))
+    while stack:
+        dep=stack.pop()
+        if dep not in seen:
+            seen.add(dep)
+            stack.extend(by[dep].get('needs',[]))
+    return seen
+class LeaseCancel(threading.Event):
+    # A second MCP host can revoke a lease through the shared ledger.
+    def __init__(self,db,key,node,ticket):
+        super().__init__()
+        self.db,self.key,self.node,self.ticket=db,key,node,ticket
+        self.version=None
+
+    def is_set(self):
+        if not super().is_set():
+            version=self.db.execute('pragma data_version').fetchone()[0]
+            if self.version!=version:
+                row=self.db.execute('select json_extract(body,?) from runs where id=?',
+                                    ('$.active.'+json.dumps(self.node)+'.id',self.key)).fetchone()
+                if not row or row[0]!=self.ticket:self.set()
+                self.version=version
+        return super().is_set()
+
+    def wait(self,timeout=None):
+        return super().wait(timeout) or self.is_set()
+
+
 class Engine:
     def __init__(self,root,store,session):
         self.root=Path(root).resolve(strict=True)
@@ -169,6 +205,8 @@ class Engine:
         self.db=self.store/'ledger.db'
         with self.connection() as db:
             db.execute('PRAGMA journal_mode=WAL').fetchone()
+        self._cancels: dict[str, threading.Event]={}
+        self._cancel_lock=threading.Lock()
         self.owner=uid()
         self.birth=leases.birth(os.getpid())
         with self.tx() as db:
@@ -434,6 +472,11 @@ class Engine:
                 note(s,op)
             if s['phase']=='running' and (not s['active'] or all(a['owner']==self.owner for a in s['active'].values())):s['scheduler']=self.owner
             self.save(db,s);result=self.public(s)
+        # All revocations move launched leases into draining. Signal only after commit.
+        if s.get('draining') and hasattr(self,'_cancel_lock'):
+            with self._cancel_lock:
+                for ticket in s['draining']:
+                    if ticket in self._cancels:self._cancels[ticket].set()
         if s['phase']=='applying':return self.apply(s['id'])
         if s['phase']=='running':self.pump(s['id'])
         return result
@@ -471,7 +514,7 @@ class Engine:
                             if 'budget' in reasons:
                                 s.update(phase='budget',error='budget_or_usage_missing');note(s,'budget')
                             elif 'unavailable' in reasons:
-                                s.update(phase='blocked',error='model_unavailable')
+                                s.update(phase='blocked',error='codex_unavailable' if n['provider']=='codex' else 'model_unavailable')
                                 note(s,'capability',recover='refresh context, restore model or revise')
                             else:
                                 s.update(phase='repair',error='choices_exhausted')
@@ -489,7 +532,7 @@ class Engine:
                         s.update(phase='blocked',error='retry_limit');break
                     a=dict(node=i,bindings=job.get('bindings',{}),upstream={k:{'attempt':s['done'][k]['attempt'],'digest':s['done'][k]['sha']} for k in n.get('needs',[])},definition=digest(original),manual='action' not in n and 'workspace' not in n and not n.get('provider'),provider=n.get('provider'),reserve=n.get('credits',0),id=uid(),v=s['v'],input=digest(job),role=role,start=clock(),owner=self.owner,hostPid=os.getpid(),hostBirth=self.birth)
                     if n.get('provider'):
-                        a.update(model=n['model'],effort=n.get('effort'),kind=n.get('kind','implement'),effective=digest(n))
+                        a.update(model=n.get('model'),effort=n.get('effort'),kind=n.get('kind','implement'),effective=digest(n))
                     trial['active'][i]=a
                     staged.append((n,a,job))
                 if s['phase']=='running':
@@ -501,7 +544,7 @@ class Engine:
                 elif queue:
                     note(s,'batch_deferred',nodes=[n['id'] for n in queue],reason=s.get('error'),blockedAt=i)
             self.save(db,s)
-        if foreign:self.watch_release(key)
+        if foreign and s['phase']=='running':self.watch_release(key)
         for args in jobs:threading.Thread(target=self.launch,args=args,daemon=True).start()
     waking=set()
     wake_lock=threading.Lock()
@@ -531,7 +574,17 @@ class Engine:
                             if s['phase']=='running':s.update(phase='budget',error='budget_or_usage_missing')
                             note(s,'withdrawn_before_request',node=n['id'],ticket=a['id'],reason=s['phase'])
                             self.save(db,s);return
-                result=provider.request(job,n) if n.get('provider') else execute(job)
+                    if n.get('provider')=='codex':
+                        upstream={path:text for dep in ancestors(s['plan'],n['id']) for path,text in s['done'][dep]['files'].items()}
+                if n.get('provider')=='codex':
+                    with self.connection() as monitor:
+                        cancel=LeaseCancel(monitor,key,n['id'],a['id'])
+                        with self._cancel_lock:self._cancels[a['id']]=cancel
+                        try:
+                            result=codex_worker.run_codex_task(self.root,self.store,key,a['id'],n,job,upstream,cancel)
+                        finally:
+                            with self._cancel_lock:self._cancels.pop(a['id'],None)
+                else:result=provider.request(job,n) if n.get('provider') else execute(job)
             else:
                 cwd=self.store/key/a['id'];cwd.mkdir(parents=True)
                 with self.tx() as db:
@@ -565,6 +618,8 @@ class Engine:
     def finish(self,key,n,a,job,result):
         with self.tx() as db:
             s=self.get(db,key);i=n['id']
+            if 'workerMeta' in result:
+                next(x for x in s['attempts'] if x['id']==a['id'])['workerMeta']=result['workerMeta']
             if result.get('usage'):
                 ident=dict(key=a['id'],role='node',attempt=a['id'])
                 try:account(s,dict(**ident,**result['usage']))
@@ -580,7 +635,8 @@ class Engine:
                 row.update(end=clock(),pid=result.get('pid',retired.get('workerPid')))
                 if n.get('provider') and result.get('notSent'):row['notSent']=True
                 note(s,'late',attempt=a['id']);self.save(db,s)
-                return self.watch_release(key)
+                if s['phase']=='running':self.watch_release(key)
+                return
             del s['active'][i]
             record=next(x for x in s['attempts'] if x['id']==a['id'])
             record.update(end=clock(),pid=result.get('pid'))
@@ -599,7 +655,7 @@ class Engine:
                     choice=routing.compare(s,options,routing.facts(db,self.session,s,brief=True),used)
                     retry=s['phase']=='running' and any(r['excluded']!='attempted' for r in choice['comparison'])
                     note(s,'reconsider',node=i,ticket=a['id'],error=error,continueWithinApproval=retry,**choice)
-                if not retry and s['phase']=='running':s.update(phase='blocked' if error=='model_unavailable' else 'repair',error=error)
+                if not retry and s['phase']=='running':s.update(phase='blocked' if error in ('model_unavailable','codex_unavailable') else 'repair',error=error)
                 elif s['phase']=='paused':s['error']=error
             self.save(db,s)
         self.pump(key)

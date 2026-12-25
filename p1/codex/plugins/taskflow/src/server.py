@@ -14,6 +14,14 @@ def tool(k):
     for key in ('inspect','read'):schema['properties'][key]['items']={'type':'string'}
     schema['properties']['fallbacks']['items']=dict(type='object',required=['model'],properties=dict(model=dict(type='string'),effort=dict(type='string'),credits=dict(type='number',minimum=0)),additionalProperties=False)
     schema['properties']['nodes']['items']={'type':'object'}
+    if k in ('context','propose','start','recover'):
+        desc[k]+=' workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true 并批准。upgrade 可仅调整 effort。'
+        timeout=dict(type='integer',minimum=30,maximum=600,default=300)
+        props=schema['properties']
+        props['nodes']['items']['properties']=dict(provider=dict(type='string',enum=['chat','codex']),
+            model=dict(type='string'),effort=dict(type='string'),task=dict(type='string'),timeoutSeconds=timeout)
+        props['plan']['properties']=dict(nodes=props['nodes'],authorizeModels=dict(type='boolean'))
+        if k=='recover':props['timeoutSeconds']=timeout
     schema['properties']['excerpts']['items']=dict(type='object',properties=dict(path=dict(type='string'),start=dict(type='integer',minimum=1),count=dict(type='integer',minimum=1)),required=['path','start','count'],additionalProperties=False)
     result=dict(name=name(k),description=desc.get(k,'任务拓扑 '+k+'，写操作须传 id、v。'),inputSchema=schema)
     if k=='open':result['_meta']={'ui':{'resourceUri':URI,'visibility':['model','app']},'openai/ui':{'entrypoints':[{'type':'thread'}]},'openai/outputTemplate':URI}

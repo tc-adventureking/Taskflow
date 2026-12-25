@@ -379,7 +379,7 @@
   },
   {
     "name": "taskflow_pm_context",
-    "description": "空参取部署声明 resources 、同会话 history 和 experience，按授权与任务自由拆分和指派，无默认图。传 id、v 重比剩余工作，也可加 plan 试算 routes 与 outlook，用 managerReason 留下决策依据。模型节点 who=worker、provider=chat、model、task，可选 effort、credits、fallbacks（各自 model、effort、credits）和 routing（primary、reliability、cost、speed），必须另获授权和审批。inspect 返回授权文件依赖提示，read 选择全文，excerpts 单独按 path、start、count 取行。比较 plan。nodes 每项 id, seconds, needs, files, action 或 who=manager 等待提交。",
+    "description": "空参取部署声明 resources 、同会话 history 和 experience，按授权与任务自由拆分和指派，无默认图。传 id、v 重比剩余工作，也可加 plan 试算 routes 与 outlook，用 managerReason 留下决策依据。模型节点 who=worker、provider=chat、model、task，可选 effort、credits、fallbacks（各自 model、effort、credits）和 routing（primary、reliability、cost、speed），必须另获授权和审批。inspect 返回授权文件依赖提示，read 选择全文，excerpts 单独按 path、start、count 取行。比较 plan。nodes 每项 id, seconds, needs, files, action 或 who=manager 等待提交。 workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true 并批准。upgrade 可仅调整 effort。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -393,7 +393,42 @@
           "type": "string"
         },
         "plan": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "nodes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "codex"
+                    ]
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "effort": {
+                    "type": "string"
+                  },
+                  "task": {
+                    "type": "string"
+                  },
+                  "timeoutSeconds": {
+                    "type": "integer",
+                    "minimum": 30,
+                    "maximum": 600,
+                    "default": 300
+                  }
+                }
+              }
+            },
+            "authorizeModels": {
+              "type": "boolean"
+            }
+          }
         },
         "op": {
           "type": "string"
@@ -440,7 +475,31 @@
         "nodes": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "codex"
+                ]
+              },
+              "model": {
+                "type": "string"
+              },
+              "effort": {
+                "type": "string"
+              },
+              "task": {
+                "type": "string"
+              },
+              "timeoutSeconds": {
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 600,
+                "default": 300
+              }
+            }
           }
         },
         "confirm": {
@@ -556,7 +615,7 @@
   },
   {
     "name": "taskflow_pm_propose",
-    "description": "提案并等待当前版本批准。",
+    "description": "提案并等待当前版本批准。 workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true 并批准。upgrade 可仅调整 effort。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -570,7 +629,42 @@
           "type": "string"
         },
         "plan": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "nodes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "codex"
+                    ]
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "effort": {
+                    "type": "string"
+                  },
+                  "task": {
+                    "type": "string"
+                  },
+                  "timeoutSeconds": {
+                    "type": "integer",
+                    "minimum": 30,
+                    "maximum": 600,
+                    "default": 300
+                  }
+                }
+              }
+            },
+            "authorizeModels": {
+              "type": "boolean"
+            }
+          }
         },
         "op": {
           "type": "string"
@@ -617,7 +711,31 @@
         "nodes": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "codex"
+                ]
+              },
+              "model": {
+                "type": "string"
+              },
+              "effort": {
+                "type": "string"
+              },
+              "task": {
+                "type": "string"
+              },
+              "timeoutSeconds": {
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 600,
+                "default": 300
+              }
+            }
           }
         },
         "confirm": {
@@ -733,7 +851,7 @@
   },
   {
     "name": "taskflow_pm_start",
-    "description": "自主执行 plan。用户要求确认时必须 confirm=true。",
+    "description": "自主执行 plan。用户要求确认时必须 confirm=true。 workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true 并批准。upgrade 可仅调整 effort。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -747,7 +865,42 @@
           "type": "string"
         },
         "plan": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "nodes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "codex"
+                    ]
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "effort": {
+                    "type": "string"
+                  },
+                  "task": {
+                    "type": "string"
+                  },
+                  "timeoutSeconds": {
+                    "type": "integer",
+                    "minimum": 30,
+                    "maximum": 600,
+                    "default": 300
+                  }
+                }
+              }
+            },
+            "authorizeModels": {
+              "type": "boolean"
+            }
+          }
         },
         "op": {
           "type": "string"
@@ -794,7 +947,31 @@
         "nodes": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "codex"
+                ]
+              },
+              "model": {
+                "type": "string"
+              },
+              "effort": {
+                "type": "string"
+              },
+              "task": {
+                "type": "string"
+              },
+              "timeoutSeconds": {
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 600,
+                "default": 300
+              }
+            }
           }
         },
         "confirm": {
@@ -2326,7 +2503,7 @@
   },
   {
     "name": "taskflow_pm_recover",
-    "description": "失败时先看 decisionRequest，用 context 传 id、v 重比。upgrade 传 node、ticket、reason、model 和可选 effort、credits、fallbacks、routing，重新批准。恢复中断任务。手动票据过期时从 status.refresh 取 action=refresh、node、ticket，传 id、v 定向重新领取。",
+    "description": "失败时先看 decisionRequest，用 context 传 id、v 重比。upgrade 传 node、ticket、reason、model 和可选 effort、credits、fallbacks、routing，重新批准。恢复中断任务。手动票据过期时从 status.refresh 取 action=refresh、node、ticket，传 id、v 定向重新领取。 workers.codex 表示本机能力。who=worker、provider=codex、task，model 和 effort 可选，timeoutSeconds 为 30–600 秒，默认 300。需 plan.authorizeModels=true 并批准。upgrade 可仅调整 effort。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2340,7 +2517,42 @@
           "type": "string"
         },
         "plan": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "nodes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "codex"
+                    ]
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "effort": {
+                    "type": "string"
+                  },
+                  "task": {
+                    "type": "string"
+                  },
+                  "timeoutSeconds": {
+                    "type": "integer",
+                    "minimum": 30,
+                    "maximum": 600,
+                    "default": 300
+                  }
+                }
+              }
+            },
+            "authorizeModels": {
+              "type": "boolean"
+            }
+          }
         },
         "op": {
           "type": "string"
@@ -2387,7 +2599,31 @@
         "nodes": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "codex"
+                ]
+              },
+              "model": {
+                "type": "string"
+              },
+              "effort": {
+                "type": "string"
+              },
+              "task": {
+                "type": "string"
+              },
+              "timeoutSeconds": {
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 600,
+                "default": 300
+              }
+            }
           }
         },
         "confirm": {
@@ -2496,6 +2732,12 @@
         },
         "button": {
           "type": "string"
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 600,
+          "default": 300
         }
       },
       "additionalProperties": true
