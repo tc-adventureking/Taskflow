@@ -73,7 +73,7 @@ try {
     for(const {id} of nodes){
       const el=card(id)
       assert.deepEqual(await el.evaluate(e=>[e.offsetWidth,e.offsetHeight,e.scrollWidth-e.clientWidth]),
-        [212,id==='paid'?147:128,0],id)
+        [212,147,0],id) // Reserve the usage row so live status changes never shift ports.
       const badge=el.locator('.member-name small')
       assert.ok((await badge.innerText()).includes(id==='merge'?'主会话':'模型节点'))
       assert.ok(await badge.evaluate(e=>e.scrollWidth<=e.clientWidth))

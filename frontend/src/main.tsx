@@ -49,7 +49,8 @@ import { NodeAvatar, Roster, executionLabel, identity, progress, role, taskTitle
 import './team.css'
 import './panel.css'
 import { UsageDialog, usageSummary } from './usage'
-import { levels, arrange, restoreLayout, paths as traceEdges } from './topology'
+import { levels } from './topology'
+import { layered, fallback, restore, project, type Geometry } from './layered'
 import {Reader, Facts, Artifacts, More} from './reader'
 function saveFile(name: string, text: string) {
   const u = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
@@ -178,10 +179,13 @@ function Card({ node }: WorkflowNodeProps) {
     </WorkflowNodeRenderer>
   )
 }
-const edgeColors = ['#94a3b8', '#0f766e', '#2563eb']
+const edgeColors = ['#8192aa', '#16877e', '#3979ed','#ad44ce']
 
-function Edges({ host, vertical }: { host: React.RefObject<HTMLDivElement | null>, vertical:boolean }) {
-  const { ns, rows, selected, edit } = useContext(ui)
+function Edges({ host, vertical, geometry }: { geometry:Geometry, host: React.RefObject<HTMLDivElement | null>, vertical:boolean }) {
+  const { ns, rows, selected } = useContext(ui)
+  const [hover,setHover]=useState<string|null>(null)
+  const prefix='tfArrow'+React.useId().replace(/[^a-zA-Z0-9_-]/g,'')
+  const focus=hover||selected
   const paths = useRef<SVGSVGElement>(null)
   useEffect(() => {
     const panel = host.current,
@@ -197,7 +201,7 @@ function Edges({ host, vertical }: { host: React.RefObject<HTMLDivElement | null
       }
       const list=Array.from(svg.querySelectorAll<SVGPathElement>('[data-from]'))
       const links=list.map(el=>({from:el.dataset.from!,to:el.dataset.to!}))
-      const lines=traceEdges(map,links,vertical)
+      const lines=project(geometry,map,links,vertical)
       list.forEach((el,i)=>{
         if(el.getAttribute('d')!==lines[i])el.setAttribute('d',lines[i])
       })
@@ -206,35 +210,41 @@ function Edges({ host, vertical }: { host: React.RefObject<HTMLDivElement | null
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(paint)
     }
+    const over=(e:PointerEvent)=>setHover((e.target as Element).closest<HTMLElement>('[data-node]')?.dataset.node??null)
+    const leave=()=>setHover(null)
+    panel.addEventListener('pointerover',over)
+    panel.addEventListener('pointerleave',leave)
     const observer = new MutationObserver(update)
     observer.observe(panel.querySelector('.editor') || panel, {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['style', 'class'],
+      attributeFilter: ['style'],
     })
     const ro = new ResizeObserver(update)
     ro.observe(panel)
     panel.querySelectorAll<HTMLElement>('[data-node]').forEach(el=>ro.observe(el))
     update()
     return () => {
+      panel.removeEventListener('pointerover',over)
+      panel.removeEventListener('pointerleave',leave)
       observer.disconnect()
       ro.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [host, ns, vertical])
+  }, [host, geometry, vertical])
   return (
     <svg className="edges" ref={paths}>
       {edgeColors.map((c, i) => (
         <defs key={i}>
-          <marker id={'arrow' + i} markerUnits="userSpaceOnUse" viewBox="0 0 7 7" markerWidth="10" markerHeight="10" refX="6" refY="3.5" orient="auto">
+          <marker id={prefix + i} markerUnits="userSpaceOnUse" viewBox="0 0 7 7" markerWidth={i>1?14:11} markerHeight={i>1?14:11} refX="6" refY="3.5" orient="auto">
             <path d="M0,0 L7,3.5 L0,7 L1.7,3.5Z" fill={c} />
           </marker>
         </defs>
       ))}
       {ns.flatMap((n) =>
         n.needs.map((k) => {
-          const i = rows[k]?.status === 'done' ? 1 : edit && (n.id === selected || k === selected) ? 2 : 0
+          const i = n.id===focus?2:k===focus?3:rows[k]?.status==='done'?1:0
           return (
             <path
               key={JSON.stringify([k,n.id])}
@@ -242,10 +252,10 @@ function Edges({ host, vertical }: { host: React.RefObject<HTMLDivElement | null
               data-to={n.id}
               fill="none"
               stroke={edgeColors[i]}
-              strokeWidth={selected === n.id || selected === k ? 2.1 : 1.7}
+              strokeWidth={i>1 ? 2.6 : 1.7}
               strokeLinejoin="round" strokeLinecap="round"
               opacity={i===0 ? .85 : 1}
-              markerEnd={'url(#arrow' + i + ')'}
+              markerEnd={'url(#' + prefix + i + ')'}
             />
           )
         }),
@@ -254,7 +264,23 @@ function Edges({ host, vertical }: { host: React.RefObject<HTMLDivElement | null
   )
 }
 function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
-  const { ns, rows, view, persist } = useContext(ui)
+  // Board keys this component by the dependency graph and orientation.
+  const {ns,view}=useContext(ui)
+  const [layout,setLayout]=useState<{geometry:Geometry,other?:Geometry}>()
+  useEffect(()=>{
+    let live=true
+    const graph=ns.map(n=>({id:n.id,needs:[...n.needs]}))
+    const needsOther=view?.xy&&view.canvas?.vertical!==vertical
+    Promise.all([layered(graph,vertical),needsOther?layered(graph,!vertical):undefined])
+      .then(([geometry,other])=>{if(live)setLayout({geometry,other})})
+      .catch(()=>{if(live)setLayout({geometry:fallback(graph,vertical)})})
+    return ()=>{live=false}
+  },[])
+  if(!layout)return <div className="board" role="status">正在排列任务…</div>
+  return <Diagram {...layout} vertical={vertical} split={split}/>
+}
+function Diagram({vertical,split,geometry,other}:{vertical:boolean,split:boolean,geometry:Geometry,other?:Geometry}){
+  const { ns, view, persist } = useContext(ui)
   const root = useRef<HTMLDivElement>(null),
     ctx = useRef<FreeLayoutPluginContext | null>(null)
   // The inspector resizes the wide canvas. Save the user's transform only
@@ -265,7 +291,7 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
     if (split && config) saved.current = { ...config.scrollData, zoom: config.zoom }
   }, [split])
   const [previous,setPrevious]=useState<Map<string,{x:number,y:number}>|null>(null)
-  function autoPositions(){return arrange(ns,vertical,id=>Boolean(rows[id]?.budget))}
+  function autoPositions(){return new Map(geometry.positions)}
   function reflow(undo=false){
     const c=ctx.current
     if(!c)return
@@ -277,7 +303,7 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
     requestAnimationFrame(()=>{if(ctx.current===c)c.document.fitView(false)})
   }
   const props = useMemo<FreeLayoutProps>(() => {
-    const initial=restoreLayout(ns,vertical,id=>Boolean(rows[id]?.budget),view?.xy,view?.canvas?.vertical)
+    const initial=restore(geometry,other,view?.xy,view?.canvas?.vertical,vertical)
     const nodes=ns.map(n=>({
       id:n.id,type:'task',data:{},
       meta:{position:initial.positions.get(n.id)!}
@@ -348,14 +374,41 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
     const later=()=>{clearTimeout(timer);timer=window.setTimeout(capture,65)}
     const events=['wheel','pointerup','pointercancel','click','keydown']
     events.forEach(k=>board.addEventListener(k,later,true))
-    let dragging=false
-    const down=()=>{dragging=true}
-    const up = () => {
+    // Capture before FlowGram handles the release. A drag that returns to its
+    // origin is still a drag. Keyboard clicks (detail=0) are never suppressed.
+    let dragging=false,blocked=false
+    let press:{id:number,x:number,y:number}|null=null
+    const down=(e:PointerEvent)=>{
+      if(!e.isPrimary)return
+      dragging=true
+      blocked=false
+      press=e.button===0&&(e.target as Element).closest('[data-node]')?
+        {id:e.pointerId,x:e.clientX,y:e.clientY}:null
+    }
+    const move=(e:PointerEvent)=>{
+      if(press&&press.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>=4)blocked=true
+    }
+    const guard=(e:MouseEvent)=>{
+      if(blocked&&e.detail!==0&&(e.target as Element).closest('[data-node]')){
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        blocked=false
+      }
+    }
+    const up = (e:Event) => {
+      if(e instanceof PointerEvent){
+        if(press&&e.pointerId!==press.id)return
+        move(e)
+      }
+      if(press&&e.type!=='pointerup')blocked=true
+      press=null
       delete board.dataset.panning
       if (dragging) later()
       dragging = false
     }
     board.addEventListener('pointerdown',down,true)
+    window.addEventListener('pointermove',move,true)
+    board.addEventListener('click',guard,true)
     window.addEventListener('pointerup', up, true)
     window.addEventListener('pointercancel', up, true)
     window.addEventListener('blur', up)
@@ -399,6 +452,8 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
     return () => {
       events.forEach(k=>board.removeEventListener(k,later,true))
       board.removeEventListener('pointerdown',down,true)
+      window.removeEventListener('pointermove',move,true)
+      board.removeEventListener('click',guard,true)
       window.removeEventListener('pointerup', up, true)
       window.removeEventListener('pointercancel', up, true)
       window.removeEventListener('blur', up)
@@ -427,11 +482,12 @@ function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
     return () => ro.disconnect()
   }, [])
   return (
-    <div ref={root} className="board" data-layout={vertical?"vertical":"horizontal"} tabIndex={0} aria-label="任务拓扑，拖动空白处平移，滚轮缩放，上下方向键移动">
+    <div ref={root} className="board" data-engine={geometry.engine} data-layout={vertical?"vertical":"horizontal"} tabIndex={0} aria-label="任务拓扑，拖动空白处平移，滚轮缩放，上下方向键移动">
       <FreeLayoutEditorProvider {...props}>
         <EditorRenderer className="editor" />
       </FreeLayoutEditorProvider>
-      <Edges host={root} vertical={vertical} />
+      <Edges host={root} vertical={vertical} geometry={geometry} />
+      <div className="tf-direction"><span>前置 →</span> 当前 <b>→ 下游</b>{geometry.engine==='fallback'?' · 备用布局':''}</div>
       <div className="zoom">
         {previous&&<button title="撤销排布" aria-label="撤销排布" onClick={()=>reflow(true)}><Undo2/></button>}
         <button title="自动排布" onClick={()=>reflow()}><LayoutGrid/>自动排布</button>
@@ -575,6 +631,7 @@ type Writer=ReturnType<typeof checkpoint>
 type Entry={id:string,v:number,phase:string,name?:string}
 const blank=(id:string):Task=>({id,title:'',task:'',needs:[],who:'manager'})
 function App(){
+ const [workspace,setWorkspace]=useState<string|null|undefined>()
  const [rows,list]=useState<Entry[]>([]),[data,display]=useState<{s:State,w:Writer}|null>(null)
  const [error,warn]=useState(''),[ready,setReady]=useState(false),[session,watch]=useState(false)
  const [hostContext,setHostContext]=useState<HostContext>({})
@@ -603,8 +660,13 @@ function App(){
    if(id!==undefined){selected.current=id;load(true)}
    const token=++serial.current;reading.current=true
    try{
-     const entries:Entry[]=await call('history')
+     const history=await call('history',host==='Codex'?{includeWorkspace:true}:{})
      if(token!==serial.current)return
+     const entries:Entry[]=Array.isArray(history)?history:history.entries
+     if(!Array.isArray(history)){
+       setWorkspace(history.root)
+       if(selected.current&&!entries.some(e=>e.id===selected.current))selected.current=''
+     }
      const key=selected.current||entries[0]?.id
      const s:State|undefined=key?await call('status',{id:key}):undefined
      if(token!==serial.current)return
@@ -651,13 +713,16 @@ function App(){
  <button type="button" className="appearance" title={'主题：'+themeLabel[appearance]+'；点击切换'} aria-label={'主题：'+themeLabel[appearance]+'；点击切换'}
    onClick={changeAppearance}><SunMoon size={14}/></button>
  <button title="刷新" onClick={()=>{warn('');void refresh(selected.current)}}><RefreshCw/></button>
- <select aria-label="选择运行或草稿" disabled={loading} value={fresh?'new':s?.id||''} onChange={e=>{
+ <select aria-label="选择运行或草稿" disabled={loading||workspace===null} value={fresh?'new':s?.id||''} onChange={e=>{
     const id=e.target.value;watch(false);warn('');create(id==='new')
     if(id!=='new')void refresh(id)
  }}>
  {!s&&<option value="">流程与草稿</option>}
  {rows.map(r=><option key={r.id} value={r.id}>{String(r.name||r.id.slice(0,7))} · v{r.v} · {titles[r.phase]||r.phase}</option>)}
  <option value="new">新建流程</option></select></header>
+ {workspace!==undefined&&<div className="tf-workspace" title={workspace??undefined} dir="ltr">
+    {workspace?'工作区 · '+workspace:'未绑定工作区，请在当前会话指定项目目录'}
+ </div>}
  {!ready?<div className="loading">{error||'正在连接本机调度器…'}<button onClick={()=>void refresh('')}>重新连接</button></div>:
  session||!work?<SessionView data={active} hasOffer={s?.phase==='approval'} hasRun={!!work} issue={error} openGraph={()=>watch(false)}/>:
  <>
@@ -781,8 +846,8 @@ function Board({s,w,error,warn,refresh,cancel,loading,sessionModel,nativeUsage}:
  {tab==='任务'&&<>
  {t.error&&<p className="err">{String(t.error)}</p>}<Reader text={n.task||'任务由执行定义指定'}/>
  {(n.provider==='codex'||n.provider==='agent'||t.workerMeta)&&<WorkerSummary n={n} t={t} now={now}/>}
- <h3>前置任务</h3>{n.needs.length?n.needs.map(k=><button key={k} className="link" onClick={()=>choose(k)}>{k} · {progress(ns.find(x=>x.id===k)!,rows)}</button>):<small>无前置依赖</small>}
- <h3>下游任务</h3>{ns.filter(x=>x.needs.includes(n.id)).map(x=><button key={x.id} className="link" onClick={()=>choose(x.id)}>{x.title}</button>)}
+ <h3 style={{color:'#3979ed'}}>前置任务 → {n.id}</h3>{n.needs.length?n.needs.map(k=><button key={k} className="link" onClick={()=>choose(k)}>{k} · {progress(ns.find(x=>x.id===k)!,rows)}</button>):<small>无前置依赖</small>}
+ <h3 style={{color:'#b853d5'}}>{n.id} → 下游任务</h3>{ns.filter(x=>x.needs.includes(n.id)).map(x=><button key={x.id} className="link" onClick={()=>choose(x.id)}>{x.id} · {taskTitle(x)}</button>)}
  {s.awaiting?.[n.id]&&<p>等待经理在当前宿主提交 · {s.awaiting[n.id]}</p>}
  {s.refresh[n.id]&&phase==='running'&&<button onClick={()=>open('recover','重新领取 '+n.id,s.refresh[n.id])}>输入已更新，重新领取</button>}
  {['running','paused','held'].includes(phase)&&!n.systemReview&&!s.done[n.id]&&<button onClick={()=>open(hold?'release':'hold',(hold?'继续 ':'挂起 ')+n.id,{node:n.id,confirm:true})}>{hold?'继续节点':'挂起节点'}</button>}
