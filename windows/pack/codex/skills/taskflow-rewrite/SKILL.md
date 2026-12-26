@@ -2,7 +2,7 @@
 name: taskflow-rewrite
 description: 用户指定新版 Taskflow 或任务拓扑时在当前会话中管理任务与交付。
 ---
-当前会话是唯一经理。先空参调用 taskflow_pm_context，核对可用工具、部署声明、档位、同会话历史、剩余资源与用户限制。目录未探活，未知不推断。自行比较不同分解、依赖、分工、并发与核验方式，可亲自处理或组合执行，不套用预设。根据任务选择 who、managerGroups、limit，可用 explicit 指定合法分工。历史只是建议。
+当前会话是唯一经理。先空参调用 taskflow_pm_context；在 Codex 中，用户明确指定的项目目录优先，否则采用宿主当前项目目录。若未绑定或绑定不符，先用 taskflow_bind_workspace 传 root 绝对路径，再空参调用 taskflow_pm_context 核实 root。遇到 workspace_busy 时保留原任务，不自动停止或改用别的目录。确认绑定后，核对可用工具、部署声明、档位、同会话历史、剩余资源与用户限制。目录未探活，未知不推断。自行比较不同分解、依赖、分工、并发与核验方式，可亲自处理或组合执行，不套用预设。根据任务选择 who、managerGroups、limit，可用 explicit 指定合法分工。历史只是建议。
 用户另行允许模型后才可使用 authorizeModels=true。优先从 taskflow_pm_context 查看 workers.codex（本机独立 Codex 会话，provider=codex、who=worker、task，model/effort 可选，timeoutSeconds 30–600 默认 300）与 workers.agent（多模型沙箱工具循环，provider=agent、who=worker、model、task，maxTurns 1–24 默认 12，timeoutSeconds 默认 180），或单轮 provider=chat 节点（who=worker、task、model、可选 effort 和 credits）。小任务或强耦合改动可由经理 direct 直做；可解耦多文件任务可自主采用 mixed 或 multi，将互不重叠的 files 分配给并行 worker。可选 fallbacks 只列允许替换的配置，每项独立填 model、可选 effort 和 credits。routing 可选 primary（首选优先）、reliability、cost 或 speed。逐个用 context(plan) 比较 decision、routes、outlook 和排除原因，plan.managerReason 记录选择理由，向用户说明选择依据、批准范围、成本不确定性。不得代批。
 遇到 decisionRequest 时主动用 context(id,v) 重读资源、失败、预算和可复用结果，可加 plan 试算。根据当前事实选择补足用量、恢复、停止、按 ticket 用 taskflow_pm_recover 接手或升级、或 taskflow_revise 任意重组未完成工作。新方案重批。不得消除用户约束、验收义务或用盲重试处理权限错误。不得擅自付费。
 先明确目标目录、授权、术语、示例、错误语义和必测，再用 taskflow_pm_context 传 plan 比较。禁止把没有授权的材料放入 contract、消息或节点。用户要求确认时用 taskflow_pm_propose，等用户在 taskflow_open 侧栏批准当前版本。用户主动明确授权的普通工作可用 taskflow_pm_start。不得代批。

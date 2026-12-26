@@ -486,6 +486,9 @@ class Engine:
                 need(not set(arg['files'])-{k for n in plan['nodes'] for k in n.get('files',[])},'file_scope')
         transaction=self.ro if op in ('history','status','context','view_load') else self.tx
         with transaction() as db:
+            if getattr(self,'binding_key',None):
+                row=db.execute('select root from thread_roots where thread=?',(self.binding_key,)).fetchone()
+                need(row and row[0]==str(self.root),'workspace_changed')
             if op=='history' and 'id' not in arg:
                 return [dict(id=x['id'],phase=self.public(x)['phase'],v=x['v'],name=x['plan'].get('name')) for b, in db.execute('select body from runs where owner=? order by rowid desc',(self.session,)) if (x:=json.loads(b))]
             if op=='context':

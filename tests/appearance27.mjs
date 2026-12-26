@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import {readFileSync} from 'node:fs'
 import {createRequire,stripTypeScriptTypes} from 'node:module'
-import {fileURLToPath} from 'node:url'
+import {dirname} from 'node:path'
 
 const require=createRequire(new URL('../frontend/package.json',import.meta.url))
 const {chromium}=require('playwright-core')
@@ -93,7 +93,7 @@ const ctx={
 window.__ModuleLoader__={load({factory}){factory(name=>{if(name==='react')return React;throw Error(name)}).apply(ctx)
   root=createRoot(document.getElementById('host'));App=slots.get('sidebar.right.pane.tab');render()
 }}
-`,resolveDir:fileURLToPath(new URL('../frontend/',import.meta.url))},bundle:true,write:false,platform:'browser'})).outputFiles[0].text
+`,resolveDir:dirname(require.resolve('react/package.json'))},bundle:true,write:false,platform:'browser'})).outputFiles[0].text
 const codexStub=`
 const f=document.createElement('iframe')
 f.title='任务拓扑';f.sandbox='allow-scripts'
@@ -138,7 +138,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
 let browser
 try {
   browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking']})
-  const page=await browser.newPage({viewport:{width:1440,height:960},colorScheme:'dark',deviceScaleFactor:2})
+  const page=await browser.newPage({viewport:{width:1440,height:960},colorScheme:'dark',deviceScaleFactor:Number(process.env.TASKFLOW_TEST_DPR||1)})
   page.on('pageerror',e=>errors.push(e.message))
   const url=kind=>'http://127.0.0.1:'+server.address().port+'/'+kind
   await page.goto(url('dsh'))
@@ -152,8 +152,15 @@ try {
   }
   async function graph(width,orientation) {
     await page.locator('#host').evaluate((el,w)=>{el.style.width=w+'px'},width)
+    // Some Windows Chrome builds scale a sandboxed frame twice at emulated DPR 2.
+    // Set the frame's actual CSS viewport before checking the layout breakpoint.
+    const viewport=frame.locator('body')
+    await viewport.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))))
+    const measured=await viewport.evaluate(()=>innerWidth)
+    if(Math.abs(measured-width)>1)await page.locator('#host').evaluate((el,w)=>{el.style.width=w+'px'},Math.round(width*width/measured))
     const pane=frame.locator('.board[data-layout="'+orientation+'"]')
     await pane.waitFor()
+    assert.ok(Math.abs((await viewport.evaluate(()=>innerWidth))-width)<=1,'unexpected iframe viewport')
     const h=await pane.elementHandle()
     const fh=await h.ownerFrame()
     await fh.waitForFunction(()=>{

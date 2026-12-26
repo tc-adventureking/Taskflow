@@ -86,18 +86,6 @@ type Face='left'|'right'|'top'|'bottom'
 type Port={node:string,side:Face,angle:number,pos:number}
 const horizontal=(f:Face)=>f==='left'||f==='right'
 
-function rounded(points:Point[],radius:number) {
-  let d='M'+points[0].join(' ')
-  for(let i=1;i<points.length-1;i++){
-    const [x,y]=points[i], [a,b]=points[i-1], [c,e]=points[i+1]
-    const r=Math.min(radius,Math.hypot(a-x,b-y)/2,Math.hypot(c-x,e-y)/2)
-    if(!r)continue
-    d+=' L'+(x+Math.sign(a-x)*r)+' '+(y+Math.sign(b-y)*r)
-    d+=' Q'+x+' '+y+' '+(x+Math.sign(c-x)*r)+' '+(y+Math.sign(e-y)*r)
-  }
-  return d+' L'+points[points.length-1].join(' ')
-}
-
 // Reserve distinct ports on each side, ordered geometrically after zoom or dragging.
 export function paths(rects:Map<string,Bounds>,links:Link[],vertical:boolean) {
   const boxes=new Map<string,Box>()
@@ -147,7 +135,7 @@ export function paths(rects:Map<string,Bounds>,links:Link[],vertical:boolean) {
     const {a,b,across,dir,u,v,w,h,start,end,p,q,obstacles,sideEntry,skip}=route
     const at=(x:number,y:number):Point=>across?[x*dir,y]:[y,x*dir]
     const y0=v(a)+p.pos,y1=v(b)+q.pos
-    const pad=clamp(5*z,3,8),r=14*z
+    const pad=clamp(5*z,3,8)
     let pts:Point[]
     if(sideEntry){
       const x=u(b)+q.pos*dir
@@ -163,7 +151,7 @@ export function paths(rects:Map<string,Bounds>,links:Link[],vertical:boolean) {
         if(lo>bend)return Math.abs(v(o)-y1)>h(o)+12*z
         return v(o)+h(o)+12*z<Math.min(y0,y1) || v(o)-h(o)-12*z>Math.max(y0,y1)
       })
-      if(clear && !skip && Math.abs(y1-y0)<1*z)pts=[at(start,y0),at(x1,y1)]
+      if(clear && !skip && y1===y0)pts=[at(start,y0),at(x1,y1)]
       else if(clear && !skip)pts=[at(start,y0),at(bend,y0),at(bend,y1),at(x1,y1)]
       else{
         // Search between ranks first. If every internal track is occupied, use an outer lane.
@@ -182,7 +170,7 @@ export function paths(rects:Map<string,Bounds>,links:Link[],vertical:boolean) {
         pts=[at(start,y0),at(l,y0),at(l,lane),at(t,lane),at(t,y1),at(x1,y1)]
       }
     }
-    return rounded(pts.filter(([x,y],i)=>!i||x!==pts[i-1][0]||y!==pts[i-1][1]),r)
+    return pts.map(([x,y],i)=>(i?'L':'M')+x+' '+y).join(' ')
   })
 }
 
