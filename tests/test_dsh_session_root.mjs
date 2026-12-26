@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import {mkdirSync,mkdtempSync,readFileSync,realpathSync} from 'node:fs'
-import {join,relative} from 'node:path'
+import {mkdirSync,mkdtempSync,readFileSync,realpathSync,statSync} from 'node:fs'
+import {join} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {Readable} from 'node:stream'
 import {tmpdir} from 'node:os'
@@ -11,6 +11,13 @@ for(const key of Object.keys(process.env))if(key.startsWith('TF_'))delete proces
 process.env.TF_ENABLE_CODEX_WORKER='0'
 process.env.TF_ENABLE_AGENT_WORKER='0'
 const [a,b]=['项目一','项目二'].map(dir=>{const p=join(base,dir);mkdirSync(p);return p})
+// Windows may supply an 8.3 TEMP path while Python resolves its long spelling.
+// Compare the directories themselves, including the volume and full file ID.
+function directoryId(path){
+ const stat=statSync(path,{bigint:true})
+ assert.ok(stat.isDirectory())
+ return [stat.dev,stat.ino]
+}
 const {apply}=await import(pathToFileURL(join(plugin,'windows/pack/dsh/index.js')).href)
 const tools=new Map()
 let route,dispose
@@ -24,8 +31,9 @@ async function board(id,query){
  return JSON.parse(res.body)
 }
 try{
- assert.equal(relative((await call('one',a,'pm_context')).root,a),'')
- assert.equal(relative((await call('two',b,'pm_context')).root,b),'')
+ assert.notDeepEqual(directoryId(a),directoryId(b))
+ assert.deepEqual(directoryId((await call('one',a,'pm_context')).root),directoryId(a))
+ assert.deepEqual(directoryId((await call('two',b,'pm_context')).root),directoryId(b))
  await assert.rejects(call('one',b,'pm_context'),/固定的 DSH 项目目录/)
  await assert.rejects(call('no-root',undefined,'pm_context'),/需要 DSH 项目目录/)
  const plan={name:'fixture',nodes:[{id:'a',who:'manager',seconds:1,action:1}],required:['check'],tests:[{id:'check',checks:[{expr:{op:'read',key:'a'},expected:1}]}]}

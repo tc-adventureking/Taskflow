@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: taskflow-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    # Required by the main branch ruleset. Keep the check name stable.
+    name: TaskFlow Windows CI
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Test Python engine and host bindings
+        run: python -B -m unittest discover -s tests -v
+
+      - name: Type-check and build the offline board
+        run: python -B frontend/build.py
+
+      - name: Verify the shipped board matches its source
+        run: |
+          git diff --quiet -- p1/codex/plugins/taskflow/src/board.html
+          if ($LASTEXITCODE -ne 0) {
+            throw 'The tracked board differs from the build. Run python -B frontend/build.py and commit board.html.'
+          }
+
+      - name: Test host adapters, layout and browser interactions
+        run: |
+          $env:NODE_PATH = (Resolve-Path work/ui22/node_modules).Path
+          $env:CHROMIUM = (Get-Command chrome.exe -ErrorAction SilentlyContinue).Source
+          if (-not $env:CHROMIUM) {
+            $env:CHROMIUM = (Resolve-Path 'C:/Program Files/Google/Chrome/Application/chrome.exe').Path
+          }
+          foreach ($test in (Get-ChildItem tests -File -Filter '*.mjs' | Sort-Object Name)) {
+            Write-Output "Running $($test.Name)"
+            node $test.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Smoke-test the packed DSH plugin
+        run: |
+          $archive = npm.cmd pack --ignore-scripts --silent --pack-destination work
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar.exe -xzf (Join-Path work $archive) -C work
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:DSH_TF_PLUGIN = (Resolve-Path work/package).Path
+          $env:NODE_PATH = (Resolve-Path work/ui22/node_modules).Path
+          node tests/test_dsh_session_root.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/test_layered_panel.mjs

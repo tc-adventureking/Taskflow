@@ -1,14 +1,14 @@
 # Project Status
 
 ## 当前阶段
-TaskFlow 1.1.5 已同步发布到 GitHub 与 npm。
+main 已启用强制 Windows CI。
 
 ## 已完成
-- [x] Codex 工作区按会话持久化，未结束的任务阻止切换。DSH 保留宿主的会话目录。
-- [x] 共享面板使用 elkjs 分层布局与正交连线，运行状态刷新保留位置，拖动不会误开详情。
-- [x] 63 项 Python 测试及 12 组 Node 与浏览器回归通过，覆盖标准与双倍像素密度、拖动、点击、缩放和布局恢复。
-- [x] Windows 离线包安装自检通过，两个 Codex 入口均验证了 26 个工具、绑定和面板。npm 包已解压并验证 DSH 加载。
-- [x] PR #15 已合并，GitHub 最新发行版为 v1.1.5，npm 的 dsh-taskflow-local@latest 为 1.1.5。已从官方仓库下载并确认 TGZ 与 GitHub 附件的 SHA-256 一致。
+- [x] TaskFlow 1.1.5 已发布到 GitHub 和 npm，包含会话工作区、共享分层布局和拖动修复。
+- [x] 主分支使用 PR 合并，禁止删除和强推，允许个人维护者自行合并。
+- [x] Windows CI 在每个发往 main 的 PR 上验证 Python 引擎、前端构建、面板一致性、浏览器交互及 DSH 打包。
+- [x] PR 必须跟上最新 main，并通过由 GitHub Actions 运行的 TaskFlow Windows CI。
+- [x] 已在 GitHub Windows 运行机验证 64 项 Python 测试、12 组 Node 与浏览器测试、画布重建一致性和 DSH 打包。
 
 ## 进行中
 无
@@ -17,7 +17,7 @@ TaskFlow 1.1.5 已同步发布到 GitHub 与 npm。
 无
 
 ## 下一步
-- 升级时先结束旧任务，重启宿主后核对项目目录。
+- 维护者更新 PR 后，等待必需检查通过再合并。
 
 ## 阻塞 / 风险
-- 交互测试使用模拟宿主和隔离目录，未验证真实账号模型推理。
+- 如果旧 PR 缺少必需检查，请更新分支以触发工作流。
