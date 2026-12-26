@@ -138,14 +138,25 @@ class Recovery(unittest.TestCase):
             self.assertEqual(z['phase'],'delivered')
             self.assertEqual(self.files['out.txt'],'7')
 
+    def test_unreadable_process_identity(self):
+        # Access to the System process depends on the runner's privileges.
+        for error in (5,87):
+            with self.subTest(error=error), patch.object(leases.ctypes,'WinDLL') as dll, \
+                    patch.object(leases.ctypes,'get_last_error',return_value=error):
+                dll.return_value.OpenProcess.return_value=None
+                self.assertIsNone(real_birth(4))
+                dll.return_value.OpenProcess.assert_called_once_with(0x101000,False,4)
+
     def test_recycled_pid_pump(self):
         with patch.object(leases,'birth',real_birth):
-            self.assertIsNone(leases.birth(4))
+            pid=os.getpid()
+            started=leases.birth(pid)
+            self.assertGreater(started,2)
             q=self.call('start',plan=graph(worker(),limit=1))
             with self.e.tx() as db:
                 s=self.e.get(db,q['id'])
                 s['attempts'].append(dict(id='old',node='x',v=0))
-                s['draining']=dict(old=dict(hostPid=4,hostBirth=1,workerPid=4,workerBirth=2,
+                s['draining']=dict(old=dict(hostPid=pid,hostBirth=started-1,workerPid=pid,workerBirth=started-2,
                                             owner='gone',node='x',role='worker'))
                 self.e.save(db,s)
             self.responses.append(answer())
