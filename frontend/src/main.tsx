@@ -50,7 +50,7 @@ import './team.css'
 import './panel.css'
 import { UsageDialog, usageSummary } from './usage'
 import { levels } from './topology'
-import { layered, fallback, restore, project, type Geometry } from './layered'
+import { layoutBoard, restore, project, type Geometry, type BoardLayout, type Link } from './layered'
 import {Reader, Facts, Artifacts, More} from './reader'
 function saveFile(name: string, text: string) {
   const u = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
@@ -181,8 +181,8 @@ function Card({ node }: WorkflowNodeProps) {
 }
 const edgeColors = ['#8192aa', '#16877e', '#3979ed','#ad44ce']
 
-function Edges({ host, vertical, geometry }: { geometry:Geometry, host: React.RefObject<HTMLDivElement | null>, vertical:boolean }) {
-  const { ns, rows, selected } = useContext(ui)
+function Edges({ host, vertical, geometry, links }: { geometry:Geometry, links:Link[], host: React.RefObject<HTMLDivElement | null>, vertical:boolean }) {
+  const { rows, selected } = useContext(ui)
   const [hover,setHover]=useState<string|null>(null)
   const prefix='tfArrow'+React.useId().replace(/[^a-zA-Z0-9_-]/g,'')
   const focus=hover||selected
@@ -192,15 +192,29 @@ function Edges({ host, vertical, geometry }: { geometry:Geometry, host: React.Re
       svg = paths.current
     if (!panel || !svg) return
     let frame = 0
+    const list=Array.from(svg.querySelectorAll<SVGPathElement>('[data-from]'))
+    const markers=Array.from(svg.querySelectorAll('marker'))
+    let scale=0
     const paint = () => {
-      const base = panel.getBoundingClientRect()
+      const base = svg.getBoundingClientRect()
       const map = new Map<string, {x:number,y:number,width:number,height:number}>()
       for(const el of panel.querySelectorAll<HTMLElement>('[data-node]')){
         const box=el.getBoundingClientRect()
         map.set(el.dataset.node!,{x:box.left-base.left,y:box.top-base.top,width:box.width,height:box.height})
       }
-      const list=Array.from(svg.querySelectorAll<SVGPathElement>('[data-from]'))
-      const links=list.map(el=>({from:el.dataset.from!,to:el.dataset.to!}))
+      // SVG sits outside the transformed editor. Shrink its arrowheads with
+      // the cards so neighbouring inputs stay distinct in a fitted overview.
+      const zoom=(map.values().next().value?.width??212)/212
+      const size=Math.min(1,Math.max(.32,zoom**.7))
+      if(size!==scale){
+        scale=size
+        markers.forEach((marker,i)=>{
+          const length=String((i>1?14:11)*scale)
+          marker.setAttribute('markerWidth',length)
+          marker.setAttribute('markerHeight',length)
+        })
+        svg.style.setProperty('--edge-weight',String(Math.max(.6,scale)))
+      }
       const lines=project(geometry,map,links,vertical)
       list.forEach((el,i)=>{
         if(el.getAttribute('d')!==lines[i])el.setAttribute('d',lines[i])
@@ -232,7 +246,7 @@ function Edges({ host, vertical, geometry }: { geometry:Geometry, host: React.Re
       ro.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [host, geometry, vertical])
+  }, [host, geometry, vertical, links])
   return (
     <svg className="edges" ref={paths}>
       {edgeColors.map((c, i) => (
@@ -242,45 +256,43 @@ function Edges({ host, vertical, geometry }: { geometry:Geometry, host: React.Re
           </marker>
         </defs>
       ))}
-      {ns.flatMap((n) =>
-        n.needs.map((k) => {
-          const i = n.id===focus?2:k===focus?3:rows[k]?.status==='done'?1:0
+      {links.map(({from,to}) => {
+          const i = to===focus?2:from===focus?3:rows[from]?.status==='done'?1:0
           return (
             <path
-              key={JSON.stringify([k,n.id])}
-              data-from={k}
-              data-to={n.id}
+              key={JSON.stringify([from,to])}
+              data-from={from}
+              data-to={to}
               fill="none"
               stroke={edgeColors[i]}
-              strokeWidth={i>1 ? 2.6 : 1.7}
+              strokeWidth={`calc(${i>1 ? 2.6 : 1.7}px * var(--edge-weight, 1))`}
               strokeLinejoin="round" strokeLinecap="round"
-              opacity={i===0 ? .85 : 1}
+              opacity={hover&&i<2 ? .3 : i===0 ? .85 : 1}
               markerEnd={'url(#' + prefix + i + ')'}
             />
           )
-        }),
-      )}
+        })}
     </svg>
   )
 }
 function Canvas({ vertical, split }: { vertical: boolean; split: boolean }) {
   // Board keys this component by the dependency graph and orientation.
   const {ns,view}=useContext(ui)
-  const [layout,setLayout]=useState<{geometry:Geometry,other?:Geometry}>()
+  const [layout,setLayout]=useState<BoardLayout>()
   useEffect(()=>{
     let live=true
-    const graph=ns.map(n=>({id:n.id,needs:[...n.needs]}))
-    const needsOther=view?.xy&&view.canvas?.vertical!==vertical
-    Promise.all([layered(graph,vertical),needsOther?layered(graph,!vertical):undefined])
-      .then(([geometry,other])=>{if(live)setLayout({geometry,other})})
-      .catch(()=>{if(live)setLayout({geometry:fallback(graph,vertical)})})
+    const graph=ns.map(n=>({id:n.id,needs:[...new Set(n.needs)]}))
+    layoutBoard(graph,vertical,view?.xy,view?.canvas?.vertical)
+      .then(result=>{if(live)setLayout(result)})
     return ()=>{live=false}
   },[])
   if(!layout)return <div className="board" role="status">正在排列任务…</div>
   return <Diagram {...layout} vertical={vertical} split={split}/>
 }
-function Diagram({vertical,split,geometry,other}:{vertical:boolean,split:boolean,geometry:Geometry,other?:Geometry}){
+function Diagram({vertical,split,geometry,other,all,reset}:BoardLayout & {vertical:boolean,split:boolean}){
   const { ns, view, persist } = useContext(ui)
+  const [expanded,setExpanded]=useState(false)
+  const hidden=all.length-geometry.links.length
   const root = useRef<HTMLDivElement>(null),
     ctx = useRef<FreeLayoutPluginContext | null>(null)
   // The inspector resizes the wide canvas. Save the user's transform only
@@ -303,7 +315,7 @@ function Diagram({vertical,split,geometry,other}:{vertical:boolean,split:boolean
     requestAnimationFrame(()=>{if(ctx.current===c)c.document.fitView(false)})
   }
   const props = useMemo<FreeLayoutProps>(() => {
-    const initial=restore(geometry,other,view?.xy,view?.canvas?.vertical,vertical)
+    const initial=restore(geometry,other,reset?undefined:view?.xy,view?.canvas?.vertical,vertical)
     const nodes=ns.map(n=>({
       id:n.id,type:'task',data:{},
       meta:{position:initial.positions.get(n.id)!}
@@ -328,6 +340,8 @@ function Diagram({vertical,split,geometry,other}:{vertical:boolean,split:boolean
       canDeleteNode: () => false,
       onAllLayersRendered(c) {
         ctx.current = c
+        // Match the view store's lower zoom bound even on narrow sidebars.
+        c.playground.config.updateConfig({minZoom:.1})
         requestAnimationFrame(() => {
           if (ctx.current!==c) return
           const panel=root.current
@@ -343,7 +357,7 @@ function Diagram({vertical,split,geometry,other}:{vertical:boolean,split:boolean
             // it still shows the graph; otherwise use the current canvas size.
             requestAnimationFrame(()=>{
               if(ctx.current!==c||!panel.clientWidth||!panel.clientHeight)return
-              const box=panel.getBoundingClientRect()
+              const box=panel.querySelector('.tf-viewport')!.getBoundingClientRect()
               if([...panel.querySelectorAll('[data-node]')].some(el=>{
                 const r=el.getBoundingClientRect()
                 return r.left<box.left-2||r.right>box.right+2||r.top<box.top-2||r.bottom>box.bottom+2
@@ -412,11 +426,11 @@ function Diagram({vertical,split,geometry,other}:{vertical:boolean,split:boolean
     window.addEventListener('pointerup', up, true)
     window.addEventListener('pointercancel', up, true)
     window.addEventListener('blur', up)
-    const firstCapture=view?0:window.setTimeout(capture,400)
+    const firstCapture=view&&!reset?0:window.setTimeout(capture,400)
     window.addEventListener('pagehide',capture)
     const outside = (e: Event) =>
       !(e.target instanceof Element) || !board.contains(e.target) ||
-      !!e.target.closest('input, textarea, select, [contenteditable=true], dialog, [role=dialog], .zoom')
+      !!e.target.closest('input, textarea, select, [contenteditable=true], dialog, [role=dialog], .zoom, .tf-direction')
     const wheel = (e: WheelEvent) => {
       const config = ctx.current?.playground.config
       if (!config || outside(e) || e.defaultPrevented || e.ctrlKey || e.metaKey ||
@@ -483,14 +497,23 @@ function Diagram({vertical,split,geometry,other}:{vertical:boolean,split:boolean
   }, [])
   return (
     <div ref={root} className="board" data-engine={geometry.engine} data-layout={vertical?"vertical":"horizontal"} tabIndex={0} aria-label="任务拓扑，拖动空白处平移，滚轮缩放，上下方向键移动">
-      <FreeLayoutEditorProvider {...props}>
-        <EditorRenderer className="editor" />
-      </FreeLayoutEditorProvider>
-      <Edges host={root} vertical={vertical} geometry={geometry} />
-      <div className="tf-direction"><span>前置 →</span> 当前 <b>→ 下游</b>{geometry.engine==='fallback'?' · 备用布局':''}</div>
+      <div className="tf-viewport">
+        <FreeLayoutEditorProvider {...props}>
+          <EditorRenderer className="editor" />
+        </FreeLayoutEditorProvider>
+        <Edges host={root} vertical={vertical} geometry={geometry} links={expanded?all:geometry.links} />
+      </div>
+      <div className="tf-direction">
+        <div><span>前置 →</span> 当前 <b>→ 下游</b>{geometry.engine==='fallback'?' · 备用布局':''}</div>
+        {hidden>0&&<button type="button" aria-pressed={expanded}
+          title={`有 ${hidden} 条依赖可经其他节点到达。仅切换连线显示，所有前置仍参与执行。`}
+          onClick={()=>setExpanded(value=>!value)}>
+          {expanded?'精简连线':`展开 ${hidden} 条连线`}
+        </button>}
+      </div>
       <div className="zoom">
         {previous&&<button title="撤销排布" aria-label="撤销排布" onClick={()=>reflow(true)}><Undo2/></button>}
-        <button title="自动排布" onClick={()=>reflow()}><LayoutGrid/>自动排布</button>
+        <button title="自动排布" aria-label="自动排布" onClick={()=>reflow()}><LayoutGrid/><span>自动排布</span></button>
         <button title="缩小" onClick={() => ctx.current?.playground.config.zoomout(false)}>
           <Minus />
         </button>

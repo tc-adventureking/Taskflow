@@ -404,6 +404,10 @@ footer {
   white-space: nowrap;
 }
 .board {
+  container-type: inline-size;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
   cursor: grab;
   user-select: none;
   --g-workflow-port-color-background: var(--surface);
@@ -415,6 +419,12 @@ footer {
   min-height: 0;
   isolation: isolate;
   overflow: hidden;
+}
+.tf-viewport {
+  position: absolute;
+  inset: 42px 0 0;
+  overflow: hidden;
+  border-top: 1px solid var(--rule);
   background:
     radial-gradient(var(--grid) 0.8px, transparent 0.9px) 0 0/18px 18px,
     var(--inset);
@@ -540,16 +550,11 @@ button.card.selected {
   }
 }
 .zoom {
-  position: absolute;
-  z-index: 10;
-  right: 14px;
-  bottom: 13px;
+  margin-left: auto;
+  height: 42px;
   gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--rule);
-  border-radius: var(--r-lg);
-  background: var(--surface-elevated);
-  box-shadow: var(--lift);
+  padding: 0 6px;
+  cursor: default;
 }
 .zoom button {
   min-width: 32px;
@@ -865,11 +870,6 @@ dialog[open], .confirm {
   }
   footer span {
     display: none;
-  }
-  .zoom {
-    bottom: 6px;
-    right: 7px;
-    gap: 3px;
   }
   .zoom button {
     padding: 5px;

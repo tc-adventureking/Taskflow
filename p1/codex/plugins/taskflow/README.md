@@ -1,6 +1,6 @@
 # TaskFlow for Codex
 
-Windows 11 x64 · Python 3.13+ · [Setup and workspace binding](https://github.com/tc-adventureking/Taskflow/blob/v1.1.5/README.en.md#codex)
+Windows 11 x64 · Python 3.13+ · [Setup and workspace binding](https://github.com/tc-adventureking/Taskflow/blob/v1.1.6/README.en.md#codex)
 
 Codex stores a project root per host thread. Call taskflow_bind_workspace with the absolute project directory as root before proposing a plan. Check the resolved root with taskflow_pm_context. Unfinished runs block changes. DSH retains its host-provided directory.
 

@@ -16,6 +16,27 @@ export function levels(nodes:NodeRef[]) {
   return rank
 }
 
+// Transitive reduction of the display DAG. A declared input also carries
+// results and files, so the plan itself must retain even the redundant edges.
+export function reduceTopology(nodes:NodeRef[]):NodeRef[] {
+  const rank=levels(nodes)
+  // Don't infer shortcuts in an incomplete or cyclic draft.
+  if(rank.size!==nodes.length)return nodes
+  const ancestors=new Map<string,Set<string>>()
+  const visible=new Map<string,string[]>()
+  for(const {id,needs} of [...nodes].sort((a,b)=>rank.get(a.id)!-rank.get(b.id)!)){
+    // Only ancestors of a parent have a path of length >= 2 to this node.
+    const indirect=new Set<string>()
+    for(const parent of needs)
+      for(const ancestor of ancestors.get(parent)!)indirect.add(ancestor)
+    const parents=[...new Set(needs)]
+    visible.set(id,parents.filter(parent=>!indirect.has(parent)))
+    for(const parent of parents)indirect.add(parent)
+    ancestors.set(id,indirect)
+  }
+  return nodes.map(({id})=>({id,needs:visible.get(id)!}))
+}
+
 export function arrange(nodes:NodeRef[],vertical:boolean,cost:(id:string)=>boolean) {
   const rank=levels(nodes)
   const groups=Array.from({length:Math.max(0,...rank.values())+1},()=>[] as NodeRef[])
@@ -156,13 +177,17 @@ export function paths(rects:Map<string,Bounds>,links:Link[],vertical:boolean) {
       else{
         // Search between ranks first. If every internal track is occupied, use an outer lane.
         const padY=24*z
-        const choices=[y0,y1,(y0+y1)/2,...obstacles.flatMap(o=>[v(o)-h(o)-padY,v(o)+h(o)+padY])]
+        const choices=new Set([y0,y1,(y0+y1)/2,...obstacles.flatMap(o=>[v(o)-h(o)-padY,v(o)+h(o)+padY])])
         const used=busy.filter(l=>l.u0<x1&&l.u1>start)
-        for(const l of used)choices.push(l.y-12*z,l.y+12*z)
-        const score=(y:number)=>Math.abs(y-y0)+Math.abs(y-y1)+.15*Math.abs(y-y0)+
-          (used.some(l=>Math.abs(l.y-y)<10*z)?10000*z:0)
-        const lane=choices.filter(y=>obstacles.every(o=>Math.abs(v(o)-y)>=h(o)+18*z))
-          .sort((m,n)=>score(m)-score(n))[0]??y0
+        for(const l of used)choices.add(l.y-12*z).add(l.y+12*z)
+        // Expanded graphs revisit many of the same lanes. Score each only once.
+        let lane=y0,best=Infinity
+        for(const y of choices){
+          const length=Math.abs(y-y0)+Math.abs(y-y1)+.15*Math.abs(y-y0)
+          if(length>=best||obstacles.some(o=>Math.abs(v(o)-y)<h(o)+18*z))continue
+          const score=length+(used.some(l=>Math.abs(l.y-y)<10*z)?10000*z:0)
+          if(score<best){best=score;lane=y}
+        }
         busy.push({u0:start,u1:x1,y:lane})
         const enter=Math.min(38*z,(Math.min(x1,...obstacles.map(o=>u(o)-w(o)))-start)/2)
         const exit=Math.min(38*z,(x1-Math.max(start,...obstacles.map(o=>u(o)+w(o))))/2)

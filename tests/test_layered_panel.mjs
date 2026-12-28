@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 import {readFileSync,existsSync} from 'node:fs'
 import {join} from 'node:path'
+import denseJoin from './fixtures/dense-join.json' with {type:'json'}
 const require=createRequire(new URL('../work/ui22/package.json',import.meta.url))
 const {chromium}=require('playwright-core')
 const executablePath=process.env.CHROMIUM||[process.env.ProgramFiles,process.env['ProgramFiles(x86)'],process.env.LOCALAPPDATA].filter(Boolean).flatMap(d=>['Google/Chrome/Application/chrome.exe','Microsoft/Edge/Application/msedge.exe'].map(p=>join(d,p))).find(existsSync)
@@ -12,16 +13,17 @@ const file='p1/codex/plugins/taskflow/src/board.html'
 const board=readFileSync(plugin?join(plugin,file):new URL('../'+file,import.meta.url),'utf8')
 const client=plugin?readFileSync(join(plugin,'windows/pack/dsh/client.js'),'utf8'):null
 try{
-for(const width of [1240,425]){
+for(const width of legacy?[1240,425]:[1240,425,360]){
+ const dense=width===360
  const page=await browser.newPage({viewport:{width,height:840}})
  const errors=[]
  page.setDefaultTimeout(10000)
  page.on('pageerror',e=>{errors.push(e.message);console.log(e.message)})
  await page.route('**/*',r=>r.abort())
  await page.route('http://fixture.test/',r=>r.fulfill({contentType:'text/html',body:'<style>body{margin:0}iframe{width:100vw;height:100vh;border:none}</style><iframe sandbox="allow-scripts"></iframe>'}));await page.goto('http://fixture.test/')
- await page.evaluate(({html,client})=>{
-   const nodes=[['a'],['b','a'],['c','a'],['d','b','c'],['e','d','a']].map(([id,...needs])=>({id,needs,title:'任务 '+id,task:id,who:'manager'}))
-   const s=window.run={id:'mock',v:1,phase:'running',plan:{nodes,name:'布局回归'},running:['a'],done:{},refresh:{},awaiting:{},attempts:[],events:[],mail:[],usage:[],progress:[0,5],meter:{reported:{}},decision:{}}
+ await page.evaluate(({html,client,graph})=>{
+   const nodes=graph.map(([id,...needs])=>({id,needs,title:'任务 '+id,task:id,who:'manager'}))
+   const s=window.run={id:'mock',v:1,phase:'running',plan:{nodes,name:'布局回归'},running:[nodes[0].id],done:{},refresh:{},awaiting:{},attempts:[],events:[],mail:[],usage:[],progress:[0,nodes.length],meter:{reported:{}},decision:{}}
    const f=document.querySelector('iframe')
    if(client){
      let App
@@ -49,7 +51,8 @@ for(const width of [1240,425]){
      source.postMessage({jsonrpc:'2.0',id:data.id,result:arg?{content:[{text:JSON.stringify(value)}]}:{hostContext:{}}},'*')
    })
    f.srcdoc=html
- },{html:board,client})
+ },{html:board,client,graph:dense?denseJoin.map((parents,i)=>[i,...parents].map(k=>'N'+k)):
+   [['a'],['b','a'],['c','a'],['d','b','c'],['e','d','a']]})
  const f=page.frameLocator('iframe')
  if(!legacy)await f.locator('.board[data-engine="elk-layered"]').waitFor()
  await f.locator('.edges path[data-from][d]').first().waitFor({state:'attached'})
@@ -59,9 +62,37 @@ for(const width of [1240,425]){
  const node=f.locator('[data-node="b"]')
  const detail=f.locator('button[title="关闭详情"]')
  const positions=()=>f.locator('[data-node]').evaluateAll(els=>els.map(el=>{const b=el.getBoundingClientRect();return [b.x,b.y]}))
- const check=async()=>{
-   const paths=await f.locator('.edges path[data-from]').evaluateAll(els=>els.map(el=>el.getAttribute('d')))
-   assert.equal(paths.length,6)
+ if(dense){
+   const original=await positions()
+   assert.equal(original.length,18)
+   assert.ok(await f.locator('.board').evaluate(board=>{
+     const bounds=board.querySelector('.tf-viewport').getBoundingClientRect()
+     return board.scrollWidth<=board.clientWidth&&
+       Number(board.querySelector('marker').getAttribute('markerWidth'))<7&&
+       [...board.querySelectorAll('[data-node]')].every(el=>{
+         const b=el.getBoundingClientRect()
+         return b.width>0&&b.left>=bounds.left&&b.right<=bounds.right&&b.top>=bounds.top&&b.bottom<=bounds.bottom
+       })
+   }),'fit should keep all cards clear of the toolbar')
+   for(const expanded of [false,true,false]){
+     const toggle=f.locator('.tf-direction button')
+     if(await toggle.getAttribute('aria-pressed')!==String(expanded))await toggle.click()
+     await page.waitForTimeout(120)
+     assert.equal(await f.locator('.edges [data-from][d]:not([d=""])').count(),expanded?34:24)
+     assert.equal(await f.locator('.edges [data-to="N14"]').count(),expanded?13:3)
+     assert.deepEqual(await positions(),original)
+   }
+   assert.deepEqual(errors,[])
+   console.log(width,'dense DAG, card fit, toolbar, zoom-scaled arrows and 24/34/24 edges passed')
+   await page.close()
+   continue
+ }
+ const check=async(full=false)=>{
+   const lines=f.locator('.edges path[data-from]')
+   await lines.last().waitFor({state:'attached'})
+   const pairs=await lines.evaluateAll(els=>els.map(el=>el.dataset.from+el.dataset.to))
+   assert.deepEqual(pairs,['ab','ac','bd','cd','de',...(full?['ae']:[])])
+   const paths=await lines.evaluateAll(els=>els.map(el=>el.getAttribute('d')))
    for(const line of paths){
      assert.match(line,/^M[^A-KM-Z]+L[^A-KM-Z]+$/)
      const nums=line.match(/-?\d+(\.\d+)?/g).map(Number)
@@ -70,6 +101,17 @@ for(const width of [1240,425]){
  }
  if(!legacy)await check()
  const original=await positions()
+ if(!legacy){
+   const toggle=f.locator('.tf-direction button')
+   assert.match(await toggle.textContent(),/展开 1 条/)
+   await toggle.click()
+   await f.locator('.edges [data-from="a"][data-to="e"][d]').waitFor({state:'attached'})
+   await check(true)
+   await toggle.click()
+   await page.waitForTimeout(150)
+   await check()
+   assert.deepEqual(await positions(),original,'showing all edges moved the graph')
+ }
  const b=await node.boundingBox()
  const x=b.x+b.width/2,y=b.y+b.height/2
  await page.mouse.move(x,y);await page.mouse.down()
@@ -107,6 +149,16 @@ for(const width of [1240,425]){
  await f.getByTitle('撤销排布').click()
  await page.waitForTimeout(450)
  await check()
+ await f.locator('[data-node="e"]').click()
+ await detail.waitFor()
+ assert.equal(await f.locator('aside .scroll button.link').count(),2,'original direct inputs in inspector')
+ await detail.click()
+ await f.getByText('编辑流程',{exact:true}).click()
+ for(const id of ['a','d'])assert.ok(await f.locator('input[data-dep="'+id+'"]').isChecked())
+ await f.locator('input[data-dep="d"]').uncheck()
+ await f.locator('.edges [data-from="a"][data-to="e"][d]').waitFor({state:'attached'})
+ assert.equal(await f.locator('.tf-direction button').count(),0,'shortcut became essential')
+ assert.ok(await f.locator('input[data-dep="a"]').isChecked())
  assert.deepEqual(errors,[])
  console.log(width,'ELK, orthogonal paths, drag, poll, click, keyboard, reset/undo passed')
  await page.close()
